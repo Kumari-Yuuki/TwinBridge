@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/logo.png" alt="TwinBridge" width="132" height="132" />
+<img src="https://cdn.jsdelivr.net/gh/Kumari-Yuuki/TwinBridge@main/assets/logo.png" alt="TwinBridge" width="132" height="132" />
 
 # TwinBridge
 
@@ -57,21 +57,21 @@ Native Windows 10/11 Bluetooth LE bridge for Nintendo Switch 2 Joy-Con 2 (L/R) a
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="assets/screenshots/steam_dark_overview.webp" alt="Steam Classic dark overview" /><br />
+      <img src="https://cdn.jsdelivr.net/gh/Kumari-Yuuki/TwinBridge@main/assets/screenshots/steam_dark_overview.webp" alt="Steam Classic dark overview" /><br />
       <sub><b>Steam Classic (Dark)</b> · Overview & live backend switching</sub>
     </td>
     <td align="center" width="50%">
-      <img src="assets/screenshots/lg_dark_overview.webp" alt="Liquid Glass dark overview" /><br />
+      <img src="https://cdn.jsdelivr.net/gh/Kumari-Yuuki/TwinBridge@main/assets/screenshots/lg_dark_overview.webp" alt="Liquid Glass dark overview" /><br />
       <sub><b>Liquid Glass (Dark)</b> · Floating translucent rail & status cards</sub>
     </td>
   </tr>
   <tr>
     <td align="center" width="50%">
-      <img src="assets/screenshots/lg_light_overview.webp" alt="Liquid Glass light overview" /><br />
+      <img src="https://cdn.jsdelivr.net/gh/Kumari-Yuuki/TwinBridge@main/assets/screenshots/lg_light_overview.webp" alt="Liquid Glass light overview" /><br />
       <sub><b>Liquid Glass (Light)</b> · Bright frosted material & dual-side telemetry</sub>
     </td>
     <td align="center" width="50%">
-      <img src="assets/screenshots/lg_dark_input.webp" alt="Input tester page" /><br />
+      <img src="https://cdn.jsdelivr.net/gh/Kumari-Yuuki/TwinBridge@main/assets/screenshots/lg_dark_input.webp" alt="Input tester page" /><br />
       <sub><b>Input Tester</b> · Real-time vector highlighting, sticks & IMU monitor</sub>
     </td>
   </tr>

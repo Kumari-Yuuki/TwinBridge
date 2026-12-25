@@ -63,9 +63,12 @@ jobs:
                           hash_refs.add(url[1:])
                       else:
                           file_refs.add(url.split("#", 1)[0])
+              cdn_prefix = "https://cdn.jsdelivr.net/gh/Kumari-Yuuki/TwinBridge@main/"
               for m in re.finditer(r'<img\s+[^>]*src="([^"]+)"', text):
                   url = m.group(1).strip()
-                  if not url.startswith(("http://", "https://")):
+                  if url.startswith(cdn_prefix):
+                      file_refs.add(url[len(cdn_prefix):])
+                  elif not url.startswith(("http://", "https://")):
                       file_refs.add(url)
               assert partner in file_refs, f"{name} missing link to {partner}"
               missing_files = sorted(f for f in file_refs if not Path(f).exists())

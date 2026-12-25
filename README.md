@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/logo.png" alt="TwinBridge" width="132" height="132" />
+<img src="https://cdn.jsdelivr.net/gh/Kumari-Yuuki/TwinBridge@main/assets/logo.png" alt="TwinBridge" width="132" height="132" />
 
 # TwinBridge
 
@@ -57,21 +57,21 @@
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="assets/screenshots/steam_dark_overview.webp" alt="Steam Classic 深色概览页" /><br />
+      <img src="https://cdn.jsdelivr.net/gh/Kumari-Yuuki/TwinBridge@main/assets/screenshots/steam_dark_overview.webp" alt="Steam Classic 深色概览页" /><br />
       <sub><b>Steam Classic（深色）</b> · 概览与虚拟模式热切换</sub>
     </td>
     <td align="center" width="50%">
-      <img src="assets/screenshots/lg_dark_overview.webp" alt="Liquid Glass 深色概览页" /><br />
+      <img src="https://cdn.jsdelivr.net/gh/Kumari-Yuuki/TwinBridge@main/assets/screenshots/lg_dark_overview.webp" alt="Liquid Glass 深色概览页" /><br />
       <sub><b>Liquid Glass（深色）</b> · 通透毛玻璃悬浮导航与状态卡片</sub>
     </td>
   </tr>
   <tr>
     <td align="center" width="50%">
-      <img src="assets/screenshots/lg_light_overview.webp" alt="Liquid Glass 浅色概览页" /><br />
+      <img src="https://cdn.jsdelivr.net/gh/Kumari-Yuuki/TwinBridge@main/assets/screenshots/lg_light_overview.webp" alt="Liquid Glass 浅色概览页" /><br />
       <sub><b>Liquid Glass（浅色）</b> · 明亮桌面材质与双侧状态面板</sub>
     </td>
     <td align="center" width="50%">
-      <img src="assets/screenshots/lg_dark_input.webp" alt="按键与输入测试页" /><br />
+      <img src="https://cdn.jsdelivr.net/gh/Kumari-Yuuki/TwinBridge@main/assets/screenshots/lg_dark_input.webp" alt="按键与输入测试页" /><br />
       <sub><b>按键与输入测试</b> · 实时矢量手柄高亮、摇杆与体感监测</sub>
     </td>
   </tr>
