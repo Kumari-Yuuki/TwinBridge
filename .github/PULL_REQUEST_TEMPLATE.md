@@ -10,4 +10,4 @@ Describe what changed and why.
 - [ ] **No `0x15` Bluetooth pairing commands** added or sent anywhere
 - [ ] Changes comply with **GNU GPL v3.0** and preserve third-party license notices
 - [ ] No hardcoded personal paths, MAC addresses, tokens, or secrets
-- [ ] Updated `README.md` / `README.zh-CN.md` if user-facing behavior changed
+- [ ] Updated `README.md` / `README.en.md` if user-facing behavior changed

@@ -74,8 +74,8 @@ jobs:
               assert not missing_anchors, f"{name} missing anchors: {missing_anchors}"
               print(f"{name}: OK ({len(file_refs)} files, {len(hash_refs)} anchors)")
 
-          check_md("README.md", "README.zh-CN.md")
-          check_md("README.zh-CN.md", "README.md")
+          check_md("README.md", "README.en.md")
+          check_md("README.en.md", "README.md")
           '@ | python -
 
   hmbridge-dotnet-build:

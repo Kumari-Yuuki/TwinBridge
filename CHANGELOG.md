@@ -13,7 +13,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   - **Xbox 360 Pro** via optional `ViGEmBus v1.22.0` (with 1-click installer in Diagnostics tab), 3-subframe stereo HD Rumble (`hd_stereo`), 2D radial deadzone/curve, gyro aiming, optical mouse (`C+R`), `F12` capture, `GL/GR` remapping, and ~15 Hz `SR` hold-turbo.
 - **6-page dual-theme PyQt6 control center**: Real-time switching between Steam Classic and Liquid Glass, Dark / Light / System polarity, and Clear / Tinted materials.
 - **Stability optimizations**: Official Joy-Con 2 battery calibration via `0x000E` `NOTIFY` sampling every 90s, and Intel AX201 joint `ThroughputOptimized` bounce-refresh watchdog (`75s` proactive, `<30 Hz` self-heal, asymmetry rebalance).
-- **Flat vector branding & bilingual docs**: New flat SVG/PNG/ICO logo, real GUI showcase screenshots, and side-by-side English (`README.md`) & Simplified Chinese (`README.zh-CN.md`) documentation.
+- **Flat vector branding & bilingual docs**: New flat SVG/PNG/ICO logo, real GUI showcase screenshots, and side-by-side Simplified Chinese (`README.md`, default) & English (`README.en.md`) documentation.
 - **Modular architecture & repository standards**: Extracted pure packet parser (`core/jc2_packets.py`), backend protocol interface (`core/backend_base.py`), `gui/theme/` subpackage, `gui/window_components.py`, `pyproject.toml`, GitHub Actions CI, issue/PR templates, `CONTRIBUTING.md`, `SECURITY.md`, and `CHANGELOG.md`.
 
 ### Licensing & Compliance
