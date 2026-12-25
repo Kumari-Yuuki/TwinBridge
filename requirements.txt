@@ -1,0 +1,12 @@
+bleak>=2.0.0
+PyQt6>=6.7.0
+vgamepad>=0.2.0
+winrt-runtime>=3.0.0; sys_platform == "win32"
+winrt-Windows.Devices.Bluetooth>=3.0.0; sys_platform == "win32"
+winrt-Windows.Devices.Bluetooth.Advertisement>=3.0.0; sys_platform == "win32"
+winrt-Windows.Devices.Bluetooth.GenericAttributeProfile>=3.0.0; sys_platform == "win32"
+winrt-Windows.Devices.Enumeration>=3.0.0; sys_platform == "win32"
+winrt-Windows.Devices.Radios>=3.0.0; sys_platform == "win32"
+winrt-Windows.Foundation>=3.0.0; sys_platform == "win32"
+winrt-Windows.Foundation.Collections>=3.0.0; sys_platform == "win32"
+winrt-Windows.Storage.Streams>=3.0.0; sys_platform == "win32"

@@ -1,0 +1,482 @@
+"""Verification suite for BridgeConfig, BridgeService mode hot-swap, and MainWindow Steam GUI."""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import os
+import sys
+import tempfile
+import threading
+import time
+from contextlib import nullcontext
+from types import SimpleNamespace
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from PyQt6.QtWidgets import QApplication
+
+from core.backend_joycon1 import JoyCon1Backend
+from core.backend_xbox import XboxBackend
+from core.bridge_service import BridgeService
+from core.config_store import BridgeConfig, load_config, save_config
+from core.device_cleanup import count_own_devices
+from core.env_config import env_bool, env_path
+from core.jc2_protocol import (
+    Ns2Bit,
+    NyxiBleManager,
+    QuatMotionDecoder,
+    parse_report_07_left,
+    parse_report_08_right,
+)
+from gui.main_window import MainWindow
+from gui.steam_theme import composite_over_desktop_backdrop
+
+
+def test_config_roundtrip() -> None:
+    print("[1/3] Testing BridgeConfig JSON roundtrip & sanitization...")
+    with tempfile.TemporaryDirectory() as tmp:
+        cfg_file = Path(tmp) / "config.json"
+        cfg = BridgeConfig(
+            mode="xbox",
+            enable_rumble=False,
+            phys_travel=920,
+            stick_deadband=64,
+            nintendo_layout=True,
+            deadzone=0.07,
+            response_curve=1.35,
+            xbox_rumble_mode="hd_mono",
+            gyro_aim="ads",
+            gyro_target="mouse",
+            gyro_sens=3.8,
+            gyro_anti_deadzone=0.18,
+            optical_mouse=True,
+            optical_mouse_sens=0.80,
+            gl_map="x",
+            gr_map="y",
+            sr_turbo=False,
+            sync_ble_rate=False,
+            minimize_to_tray=True,
+            ui_theme="liquid_glass",
+            color_mode="light",
+            glass_variant="tinted",
+        )
+        save_config(cfg, cfg_file)
+        loaded = load_config(cfg_file)
+        assert loaded == cfg, f"config mismatch: {loaded} != {cfg}"
+
+        # Out-of-bounds values get clamped cleanly
+        bad = BridgeConfig(
+            mode="invalid",
+            ui_theme="neon_pink",
+            color_mode="sepia",
+            glass_variant="frosty",
+            phys_travel=100,
+            deadzone=0.99,
+            gyro_sens=99.0,
+        ).sanitized()
+        assert bad.mode == "joycon1"
+        assert bad.ui_theme == "steam"
+        assert bad.color_mode == "dark"
+        assert bad.glass_variant == "clear"
+        assert bad.phys_travel == 500
+        assert bad.deadzone == 0.30
+        assert bad.gyro_sens == 8.0
+    print("  PASS: config roundtrip")
+
+
+def test_bridge_service_hotswap_and_gui(preview_dir: Path | None = None) -> None:
+    print("[2/3] Testing BridgeService hot-swap (xbox -> joycon1) & live UI rendering...")
+    skip_hw = env_bool("HYPERION_SKIP_HW_TESTS", False)
+    app = QApplication.instance() or QApplication(sys.argv[:1])
+    cfg = BridgeConfig(mode="xbox", enable_rumble=True, gyro_aim="ads", minimize_to_tray=False)
+    svc = BridgeService(config=cfg, enable_ble=False, save_changes=False)
+
+    if skip_hw:
+        class _FakeGuiXboxPad:
+            def register_notification(self, callback_function=None): pass
+            def reset(self): pass
+            def press_button(self, _b): pass
+            def left_trigger(self, value=0): pass
+            def right_trigger(self, value=0): pass
+            def left_joystick_float(self, x_value_float=0.0, y_value_float=0.0): pass
+            def right_joystick_float(self, x_value_float=0.0, y_value_float=0.0): pass
+            def update(self): pass
+
+        orig_build_backend = svc._build_backend
+
+        def _fake_build(mode: str):
+            if mode == "xbox":
+                c = svc.config
+                return XboxBackend(
+                    nintendo_layout=c.nintendo_layout,
+                    deadzone=c.deadzone,
+                    enable_rumble=c.enable_rumble,
+                    phys_travel=c.phys_travel,
+                    response_curve=c.response_curve,
+                    xbox_rumble_mode=c.xbox_rumble_mode,
+                    gyro_aim=c.gyro_aim,
+                    gyro_target=c.gyro_target,
+                    gyro_sens=c.gyro_sens,
+                    gyro_anti_deadzone=c.gyro_anti_deadzone,
+                    optical_mouse=c.optical_mouse,
+                    gl_map=c.gl_map,
+                    gr_map=c.gr_map,
+                    optical_mouse_sens=c.optical_mouse_sens,
+                    sr_turbo=c.sr_turbo,
+                    on_log=svc.append_log,
+                    gamepad_factory=_FakeGuiXboxPad,
+                )
+            return orig_build_backend(mode)
+
+        svc._build_backend = _fake_build
+
+    svc.start()
+
+    # Wait for Xbox backend ready
+    deadline = time.time() + 5.0
+    while time.time() < deadline:
+        if svc.get_snapshot().backend_ready:
+            break
+        time.sleep(0.05)
+    assert svc.get_snapshot().backend_ready, f"Xbox backend failed: {svc.get_snapshot().backend_error}"
+
+    win = MainWindow(svc)
+    win.show()
+
+    # Feed real captured NYXI L & R frames
+    left_pkt = bytes.fromhex(
+        "00200000000008800000000000001e8990080c00b3ad0002bafd0001335f8000"
+        "008d080000350900003d0a0000000000000000000000000000000000000000"
+    )
+    right_pkt = bytes.fromhex(
+        "0020020000000880000000000000001e2661120c005f62050243010281d73980"
+        "000014fb000097090000330c00000000000000000000000000000000000000"
+    )
+    dec_l = QuatMotionDecoder()
+    dec_r = QuatMotionDecoder()
+    fl = parse_report_07_left(left_pkt, dec_l)
+    fr = parse_report_08_right(right_pkt, dec_r)
+    assert fl is not None and fr is not None
+    svc.inject_test_frame(fl)
+    svc.inject_test_frame(fr)
+
+    snap = svc.get_snapshot()
+    assert snap.left.packets == 1 and snap.left.battery_pct == 89
+    assert snap.right.packets == 1 and (snap.right.buttons & Ns2Bit.A)
+
+    # Trigger UI slider / toggle updates
+    win.sl_xbox_deadzone.set_float_value(0.08, emit=True)
+    assert abs(svc.config.deadzone - 0.08) < 1e-6
+
+    # Render all 6 tabs offscreen across all style × polarity × material combinations and capture QA snapshots
+    target_preview = preview_dir if preview_dir is not None else env_path("HYPERION_UI_PREVIEW_DIR")
+    tmp_ctx = tempfile.TemporaryDirectory(prefix="hyperion3_ui_") if target_preview is None else nullcontext(None)
+    with tmp_ctx as tmp_dir:
+        out_dir = Path(target_preview) if target_preview is not None else Path(tmp_dir)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        save_map = {
+            ("liquid_glass", "light", "clear", 0): "lg_light_overview.png",
+            ("liquid_glass", "light", "tinted", 0): "lg_light_tinted_overview.png",
+            ("liquid_glass", "light", "clear", 4): "lg_light_appearance.png",
+            ("liquid_glass", "dark", "clear", 0): "lg_dark_overview.png",
+            ("liquid_glass", "dark", "clear", 1): "lg_dark_input.png",
+            ("steam", "dark", "clear", 0): "steam_dark_overview.png",
+        }
+        assert win.stack.count() == 6, f"expected 6 tabs including Appearance, got {win.stack.count()}"
+        for theme, cmode, gvar in (
+            ("liquid_glass", "light", "clear"),
+            ("liquid_glass", "light", "tinted"),
+            ("liquid_glass", "dark", "clear"),
+            ("steam", "dark", "clear"),
+            ("steam", "light", "clear"),
+        ):
+            win.apply_appearance(ui_theme=theme, color_mode=cmode, glass_variant=gvar, persist=True, animate=False)
+            assert svc.config.ui_theme == theme and svc.config.color_mode == cmode and svc.config.glass_variant == gvar
+            for idx in range(win.stack.count()):
+                win.select_page(idx, animate=False)
+                win._on_tick()
+                QApplication.processEvents()
+                pm = win.grab()
+                assert not pm.isNull() and pm.width() >= 900
+                fname = save_map.get((theme, cmode, gvar, idx))
+                if fname:
+                    out_pm = composite_over_desktop_backdrop(pm, is_dark=(cmode == "dark")) if theme == "liquid_glass" else pm
+                    out_pm.save(str(out_dir / fname), "PNG")
+
+    # Performance budget assertions
+    t0 = time.perf_counter()
+    _ = count_own_devices()
+    pnp_ms = (time.perf_counter() - t0) * 1000.0
+    print(f"  PERF: count_own_devices() = {pnp_ms:.2f} ms")
+    assert pnp_ms < 100.0, f"count_own_devices too slow: {pnp_ms:.2f} ms"
+
+    win.select_page(0, animate=False)
+    QApplication.processEvents()
+    t0 = time.perf_counter()
+    win.apply_appearance(ui_theme="liquid_glass", color_mode="dark", glass_variant="clear", persist=False, animate=False)
+    app_ms = (time.perf_counter() - t0) * 1000.0
+    print(f"  PERF: apply_appearance() = {app_ms:.2f} ms")
+    assert app_ms < 90.0, f"apply_appearance too slow: {app_ms:.2f} ms"
+
+    t0 = time.perf_counter()
+    for _ in range(30):
+        win._on_tick()
+    ticks_ms = (time.perf_counter() - t0) * 1000.0
+    print(f"  PERF: 30x _on_tick() = {ticks_ms:.2f} ms")
+    assert ticks_ms < 12.0, f"30x _on_tick too slow: {ticks_ms:.2f} ms"
+
+    # Interactive animation smoke tests (page slide/fade, theme crossfade, toggle, segmented thumb)
+    win.select_page(1, animate=True)
+    win.apply_appearance(ui_theme="liquid_glass", color_mode="light", glass_variant="clear", persist=False, animate=True)
+    win.tg_sync_ble_rate.toggle()
+    win.seg_glass_variant.set_current("tinted", emit=False, animate=True)
+    t_end = time.monotonic() + 0.25
+    while time.monotonic() < t_end:
+        QApplication.processEvents()
+        time.sleep(0.01)
+    # Restore viewport visibility sanity & reset theme
+    win.select_page(0, animate=False)
+    win.apply_appearance(ui_theme="steam", color_mode="dark", glass_variant="clear", persist=True, animate=False)
+
+    # Hot-swap to Joy-Con 1 (HIDMaestro)
+    if skip_hw:
+        print("  [SKIP] Joy-Con 1 HIDMaestro hot-swap (HYPERION_SKIP_HW_TESTS=1)")
+    else:
+        win._on_mode_requested("joycon1")
+        deadline = time.time() + 25.0
+        while time.time() < deadline:
+            QApplication.processEvents()
+            s = svc.get_snapshot()
+            if s.mode == "joycon1" and not s.switching_mode and s.backend_ready:
+                break
+            time.sleep(0.1)
+
+        s = svc.get_snapshot()
+        assert s.mode == "joycon1" and s.backend_ready, f"JoyCon1 hot-swap failed: {s.backend_error}"
+        assert count_own_devices() >= 2, "expected HIDMaestro virtual Joy-Con 1 PnP nodes"
+
+        # Inject frame under active JoyCon1 mode
+        svc.inject_test_frame(fl)
+        svc.inject_test_frame(fr)
+        win.select_page(0)
+        win._on_tick()
+        QApplication.processEvents()
+
+    # Clean exit
+    win.quit_safely()
+    QApplication.processEvents()
+    print("  PASS: BridgeService hot-swap & all 6 GUI tabs")
+
+
+def test_ble_disconnect_guards_and_threading() -> None:
+    print("[3/4] Testing BLE pre-handshake disconnect guard, non-blocking JoyCon1 push, & Xbox thread-safe on_connect...")
+    import core.jc2_protocol as jc2_mod
+
+    disconnects: list[tuple[str, str]] = []
+    logs: list[str] = []
+
+    class _FakeFailingClient:
+        def __init__(self, _dev, disconnected_callback=None, timeout=15.0):
+            self._disc = disconnected_callback
+            self.is_connected = False
+
+        async def connect(self) -> None:
+            self.is_connected = True
+            # Simulate GATT handshake failing after connect
+            raise RuntimeError("simulated GATT error")
+
+        async def write_gatt_char(self, *_a, **_kw) -> None:
+            raise RuntimeError("simulated GATT write error")
+
+        async def disconnect(self) -> None:
+            self.is_connected = False
+            if self._disc:
+                self._disc(self)
+
+    orig_client_cls = jc2_mod.BleakClient
+    jc2_mod.BleakClient = _FakeFailingClient
+    try:
+        mgr = NyxiBleManager(
+            on_frame=lambda _f: None,
+            on_disconnect=lambda side, addr: disconnects.append((side, addr)),
+            on_log=logs.append,
+        )
+        asyncio.run(mgr._connect_side("L", SimpleNamespace(address="AA:BB:CC:DD:EE:FF")))
+    finally:
+        jc2_mod.BleakClient = orig_client_cls
+
+    assert not disconnects, f"spurious on_disconnect fired before handshake completed: {disconnects}"
+    assert any("连接失败" in msg for msg in logs), f"expected error log via on_log, got: {logs}"
+
+    # Verify JoyCon1Backend(auto_start=False).push_update() returns immediately without blocking
+    jc1 = JoyCon1Backend(auto_start=False)
+    t0 = time.monotonic()
+    jc1.push_update()
+    elapsed = time.monotonic() - t0
+    assert elapsed < 0.05, f"push_update blocked unexpectedly: {elapsed:.3f}s"
+
+    # Verify XboxBackend.on_connect can be called safely from a non-loop worker thread
+    class _FakeXboxPad:
+        def reset(self): pass
+        def press_button(self, _b): pass
+        def left_trigger(self, value=0): pass
+        def right_trigger(self, value=0): pass
+        def left_joystick_float(self, x_value_float=0.0, y_value_float=0.0): pass
+        def right_joystick_float(self, x_value_float=0.0, y_value_float=0.0): pass
+        def update(self): pass
+        def register_notification(self, callback_function=None): pass
+
+    xb = XboxBackend(enable_rumble=False, gamepad_factory=_FakeXboxPad)
+
+    async def _run_loop_check() -> None:
+        loop = asyncio.get_running_loop()
+        worker = threading.Thread(
+            target=lambda: xb.on_connect("L", object(), loop, "00:11:22:33:44:55"),
+            daemon=True,
+        )
+        worker.start()
+        worker.join(timeout=2.0)
+        await asyncio.sleep(0.05)
+        assert xb._ticker_task is not None
+        xb.close()
+
+    asyncio.run(_run_loop_check())
+    print("  PASS: BLE disconnect guard & cross-thread safety")
+
+
+def test_win_ble_interval_optimizer() -> None:
+    print("[4/5] Testing WinRT BLE interval optimizer & L/R symmetric rate lock (sync_ble_rate)...")
+    opt_logs: list[str] = []
+    mgr = NyxiBleManager(on_frame=lambda _f: None, on_log=opt_logs.append, sync_ble_rate=True)
+
+    class _FakeParamReq:
+        def __init__(self, on_close) -> None:
+            self.closed = False
+            self._on_close = on_close
+
+        def close(self) -> None:
+            self.closed = True
+            self._on_close()
+
+    class _FakeRequester:
+        def __init__(self, initial_units: int) -> None:
+            self.initial = initial_units
+            self.units = initial_units
+            self.req_calls = 0
+            self.reqs: list[_FakeParamReq] = []
+
+        def get_connection_parameters(self):
+            return SimpleNamespace(connection_interval=self.units)
+
+        def request_preferred_connection_parameters(self, _params):
+            self.req_calls += 1
+            self.units = 12  # 15.0ms throughput_optimized
+            req = _FakeParamReq(lambda: setattr(self, "units", self.initial))
+            self.reqs.append(req)
+            return req
+
+    # Case 1: Only Left connected (interval=8 / 10ms) -> stays at native 10ms until Right connects
+    req_l = _FakeRequester(8)
+    client_l = SimpleNamespace(is_connected=True, _backend=SimpleNamespace(_requester=req_l))
+    mgr.clients["L"] = client_l
+    mgr.connected["L"] = True
+    asyncio.run(mgr._optimize_win_ble(client_l, "L", initial_delay=0.0))
+    assert req_l.req_calls == 0
+    assert mgr.conn_interval_ms["L"] == 10.0
+
+    # Case 2: Right connects at 60ms (48) -> R optimizes to 15ms AND L sync-locks to 15ms so L == R!
+    req_r = _FakeRequester(48)
+    client_r = SimpleNamespace(is_connected=True, _backend=SimpleNamespace(_requester=req_r))
+    mgr.clients["R"] = client_r
+    mgr.connected["R"] = True
+    asyncio.run(mgr._optimize_win_ble(client_r, "R", initial_delay=0.0))
+    assert req_r.req_calls == 1
+    assert req_l.req_calls == 1
+    assert mgr.conn_interval_ms["L"] == 15.0 and mgr.conn_interval_ms["R"] == 15.0
+
+    # Case 3: Toggle sync_ble_rate=False -> L reverts to 10ms while R stays locked at 15ms
+    mgr.sync_ble_rate = False
+    asyncio.run(mgr.reconcile_ble_rates(wait_settle=0.0))
+    assert mgr.conn_interval_ms["L"] == 10.0 and mgr.conn_interval_ms["R"] == 15.0
+    assert mgr._ble_param_reqs["L"] is None and req_l.reqs[0].closed
+    assert mgr._ble_param_reqs["R"] is not None
+
+    # Case 4: Both L and R natively at 10ms (8) with sync_ble_rate=True -> neither downgraded
+    mgr2 = NyxiBleManager(on_frame=lambda _f: None, sync_ble_rate=True)
+    rl2, rr2 = _FakeRequester(8), _FakeRequester(8)
+    cl2 = SimpleNamespace(is_connected=True, _backend=SimpleNamespace(_requester=rl2))
+    cr2 = SimpleNamespace(is_connected=True, _backend=SimpleNamespace(_requester=rr2))
+    mgr2.clients["L"], mgr2.clients["R"] = cl2, cr2
+    mgr2.connected["L"], mgr2.connected["R"] = True, True
+    asyncio.run(mgr2._optimize_win_ble(cl2, "L", initial_delay=0.0))
+    asyncio.run(mgr2._optimize_win_ble(cr2, "R", initial_delay=0.0))
+    assert rl2.req_calls == 0 and rr2.req_calls == 0
+    assert mgr2.conn_interval_ms["L"] == 10.0 and mgr2.conn_interval_ms["R"] == 10.0
+
+    # Case 5: Bounce ThroughputOptimized closes old handle, re-acquires new handle, refreshes timestamp
+    prev_acq = mgr._ble_param_acquired_at["R"]
+    bounced = asyncio.run(mgr._bounce_throughput_lock("R", reason="test", release_wait=0.0, acquire_wait=0.0))
+    assert bounced, "expected _bounce_throughput_lock to return True"
+    assert req_r.req_calls == 2, f"expected 2 req calls after bounce, got {req_r.req_calls}"
+    assert req_r.reqs[0].closed and not req_r.reqs[1].closed
+    assert mgr._ble_param_acquired_at["R"] >= prev_acq and mgr._ble_param_acquired_at["R"] > 0.0
+    assert mgr.conn_interval_ms["R"] == 15.0
+
+    # Releasing on disconnect closes R's retained WinRT handle cleanly
+    mgr._release_ble_param_req("R")
+    assert mgr._ble_param_reqs["R"] is None and mgr.conn_interval_ms["R"] == 0.0
+    assert req_r.reqs[-1].closed
+
+    # Case 6: Joint dual-side refresh closes BOTH old handles and aligns acquisition timestamps
+    mgr_j = NyxiBleManager(on_frame=lambda _f: None, sync_ble_rate=True)
+    rlj, rrj = _FakeRequester(48), _FakeRequester(48)
+    clj = SimpleNamespace(is_connected=True, _backend=SimpleNamespace(_requester=rlj))
+    crj = SimpleNamespace(is_connected=True, _backend=SimpleNamespace(_requester=rrj))
+    mgr_j.clients["L"], mgr_j.clients["R"] = clj, crj
+    mgr_j.connected["L"], mgr_j.connected["R"] = True, True
+    asyncio.run(mgr_j._apply_throughput_lock(clj, "L", wait_settle=0.0))
+    asyncio.run(mgr_j._apply_throughput_lock(crj, "R", wait_settle=0.0))
+    mgr_j._ble_param_acquired_at["L"] = 10.0
+    mgr_j._ble_param_acquired_at["R"] = 30.0
+    joint_ok = asyncio.run(mgr_j._bounce_throughput_locks_joint(["L", "R"], reason="test", release_wait=0.0, acquire_wait=0.0))
+    assert joint_ok
+    assert rlj.req_calls == 2 and rrj.req_calls == 2
+    assert rlj.reqs[0].closed and not rlj.reqs[1].closed
+    assert rrj.reqs[0].closed and not rrj.reqs[1].closed
+    assert abs(mgr_j._ble_param_acquired_at["L"] - mgr_j._ble_param_acquired_at["R"]) < 0.05
+    assert mgr_j.conn_interval_ms["L"] == 15.0 and mgr_j.conn_interval_ms["R"] == 15.0
+    mgr_j._release_ble_param_req("L")
+    mgr_j._release_ble_param_req("R")
+    print("  PASS: WinRT BLE symmetric sync lock & joint ThroughputOptimized bounce refresh")
+
+
+def test_clean_shutdown() -> None:
+    print("[5/5] Verifying zero lingering VID_057E&PID_2006/2007 PnP nodes...")
+    rem = count_own_devices()
+    assert rem == 0, f"expected 0 virtual Joy-Con 1 nodes after exit, got {rem}"
+    print("  PASS: zero lingering virtual devices")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Verify BridgeConfig, BridgeService, and MainWindow GUI")
+    parser.add_argument("--preview-dir", default=None, help="可选：保存 UI 渲染截图的目录")
+    args = parser.parse_args()
+
+    preview_dir = Path(args.preview_dir) if args.preview_dir else None
+    test_config_roundtrip()
+    test_bridge_service_hotswap_and_gui(preview_dir=preview_dir)
+    test_ble_disconnect_guards_and_threading()
+    test_win_ble_interval_optimizer()
+    if env_bool("HYPERION_SKIP_HW_TESTS", False):
+        print("[5/5] [SKIP] PnP device cleanup check (HYPERION_SKIP_HW_TESTS=1)")
+    else:
+        test_clean_shutdown()
+    print("\nALL GUI VERIFICATION CHECKS PASSED!")
+
+
+if __name__ == "__main__":
+    main()

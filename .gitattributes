@@ -1,0 +1,15 @@
+# Normalize line endings across platforms
+* text=auto eol=lf
+
+# Windows batch launchers require CRLF
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binary assets and bundled dependencies
+*.dll binary
+*.exe binary
+*.ico binary
+*.png binary
+*.jpg binary
+*.webp binary
+*.zip binary

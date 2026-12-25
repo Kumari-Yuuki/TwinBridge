@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="TwinBridge logo">
+  <!-- Squircle Container (exact geometry, zero clipPath for universal renderer compatibility) -->
+  <rect x="24" y="24" width="464" height="464" rx="112" ry="112" fill="#121826"/>
+  <path d="M 24,376 L 24,136 A 112,112 0 0 1 136,24 L 376,24 Z" fill="#182135"/>
+  <rect x="27" y="27" width="458" height="458" rx="109" ry="109" fill="none" stroke="#26334D" stroke-width="6"/>
+
+  <!-- Left Controller (L - Cyan) -->
+  <path d="M 144,102 L 188,102 A 14,14 0 0 1 202,116 L 202,396 A 14,14 0 0 1 188,410 L 144,410 A 60,60 0 0 1 84,350 L 84,162 A 60,60 0 0 1 144,102 Z" fill="#00C6E6"/>
+  <path d="M 188,102 A 14,14 0 0 1 202,116 L 202,396 A 14,14 0 0 1 188,410 Z" fill="#0097B8"/>
+  <rect x="156" y="132" width="22" height="6" rx="3" fill="#121826"/>
+  <circle cx="140" cy="196" r="30" fill="#121826"/>
+  <circle cx="140" cy="196" r="12" fill="#00E0FF"/>
+  <circle cx="140" cy="291" r="10.5" fill="#121826"/>
+  <circle cx="140" cy="341" r="10.5" fill="#121826"/>
+  <circle cx="115" cy="316" r="10.5" fill="#121826"/>
+  <circle cx="165" cy="316" r="10.5" fill="#121826"/>
+
+  <!-- Right Controller (R - Coral Red) -->
+  <path d="M 324,102 L 368,102 A 60,60 0 0 1 428,162 L 428,350 A 60,60 0 0 1 368,410 L 324,410 A 14,14 0 0 1 310,396 L 310,116 A 14,14 0 0 1 324,102 Z" fill="#FF4D4D"/>
+  <path d="M 324,102 L 324,410 A 14,14 0 0 1 310,396 L 310,116 A 14,14 0 0 1 324,102 Z" fill="#D63338"/>
+  <rect x="334" y="132" width="22" height="6" rx="3" fill="#121826"/>
+  <rect x="342" y="124" width="6" height="22" rx="3" fill="#121826"/>
+  <circle cx="372" cy="171" r="10.5" fill="#121826"/>
+  <circle cx="372" cy="221" r="10.5" fill="#121826"/>
+  <circle cx="347" cy="196" r="10.5" fill="#121826"/>
+  <circle cx="397" cy="196" r="10.5" fill="#121826"/>
+  <circle cx="372" cy="316" r="30" fill="#121826"/>
+  <circle cx="372" cy="316" r="12" fill="#FF7A7A"/>
+
+  <!-- Center Wireless Bridge Emblem -->
+  <g fill="none" stroke-linecap="round">
+    <path d="M 285.88,230.93 A 39,39 0 0 1 285.88,281.07" stroke="#38BDF8" stroke-width="9"/>
+    <path d="M 226.12,281.07 A 39,39 0 0 1 226.12,230.93" stroke="#38BDF8" stroke-width="9"/>
+    <path d="M 273.80,243.07 A 22,22 0 0 1 273.80,268.93" stroke="#F8FAFC" stroke-width="9"/>
+    <path d="M 238.20,268.93 A 22,22 0 0 1 238.20,243.07" stroke="#F8FAFC" stroke-width="9"/>
+  </g>
+  <circle cx="256" cy="256" r="9" fill="#F8FAFC"/>
+</svg>

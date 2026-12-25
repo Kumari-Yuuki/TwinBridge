@@ -1,0 +1,91 @@
+name: CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+jobs:
+  python-offline-checks:
+    name: Python Offline Checks & GUI Verification
+    runs-on: windows-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install runtime dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Compile all Python sources
+        run: python -m compileall -q core gui tools tests gui_main.py hyperion3_pc.py build_exe.py
+
+      - name: Verify pure packet module isolation
+        run: |
+          python -c "import sys, core.jc2_packets, core.backend_base; assert 'bleak' not in sys.modules; print('ISOLATION_OK')"
+
+      - name: Run offline unit and GUI tests
+        env:
+          HYPERION_SKIP_HW_TESTS: "1"
+        run: |
+          python tests/verify_all.py
+          python tests/verify_gui.py
+
+      - name: Validate bilingual README links and anchors
+        shell: pwsh
+        run: |
+          @'
+          import re
+          from pathlib import Path
+
+          def check_md(name: str, partner: str) -> None:
+              text = Path(name).read_text(encoding="utf-8")
+              anchors = set(re.findall(r'<a\s+id="([^"]+)"\s*>\s*</a>', text))
+              file_refs, hash_refs = set(), set()
+              for pattern in (r'\[[^\]]+\]\(([^)]+)\)', r'<a\s+[^>]*href="([^"]+)"'):
+                  for m in re.finditer(pattern, text):
+                      url = m.group(1).strip()
+                      if url.startswith(("http://", "https://", "mailto:")):
+                          continue
+                      if url.startswith("#"):
+                          hash_refs.add(url[1:])
+                      else:
+                          file_refs.add(url.split("#", 1)[0])
+              for m in re.finditer(r'<img\s+[^>]*src="([^"]+)"', text):
+                  url = m.group(1).strip()
+                  if not url.startswith(("http://", "https://")):
+                      file_refs.add(url)
+              assert partner in file_refs, f"{name} missing link to {partner}"
+              missing_files = sorted(f for f in file_refs if not Path(f).exists())
+              missing_anchors = sorted(a for a in hash_refs if a not in anchors)
+              assert not missing_files, f"{name} missing files: {missing_files}"
+              assert not missing_anchors, f"{name} missing anchors: {missing_anchors}"
+              print(f"{name}: OK ({len(file_refs)} files, {len(hash_refs)} anchors)")
+
+          check_md("README.md", "README.zh-CN.md")
+          check_md("README.zh-CN.md", "README.md")
+          '@ | python -
+
+  hmbridge-dotnet-build:
+    name: Build HmBridge (.NET 10)
+    runs-on: windows-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Build HmBridge Release
+        run: dotnet build -c Release hidmaestro_bridge/src/HmBridge.csproj

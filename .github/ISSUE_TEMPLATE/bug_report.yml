@@ -1,0 +1,61 @@
+name: Bug Report
+description: Report a crash, connection issue, polling-rate drop, or unexpected behavior.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping improve TwinBridge! Please share your hardware and driver details below so we can reproduce the issue quickly.
+  - type: dropdown
+    id: controller
+    attributes:
+      label: Controller Model
+      options:
+        - Switch 2 Joy-Con 2 (L/R)
+        - NYXI Hyperion 3 Ultra (L/R)
+        - Other compatible BLE split controller
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Output Mode
+      options:
+        - Joy-Con (L/R) (HIDMaestro)
+        - Xbox 360 Pro (ViGEmBus)
+        - Both / Switching between modes
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows Version
+      placeholder: e.g., Windows 11 24H2 (Build 26100)
+    validations:
+      required: true
+  - type: input
+    id: bluetooth
+    attributes:
+      label: Bluetooth Adapter & Driver Version
+      placeholder: e.g., Intel Wi-Fi 6 AX201 (driver 22.10.0.2)
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Launch TwinBridge (exe / source)
+        2. Wake L/R controllers
+        3. Observe ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs Actual Behavior
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant Logs (remove any personal MAC addresses or paths)
+      render: text
