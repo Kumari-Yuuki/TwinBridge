@@ -6,7 +6,7 @@
 
 **Windows 分体蓝牙手柄桥接工具**
 
-通过蓝牙 LE 在 Windows 10/11 上原生连接 Switch 2 Joy-Con 2（L/R）与 NYXI Hyperion 3 Ultra，一键桥接为虚拟 **Joy-Con (L/R)** 或 **Xbox 360 Pro** 手柄。
+通过蓝牙 LE 在 Windows 10/11 上原生连接 Switch 2 Joy-Con 2（L/R）与 NYXI霓汐星磁Ultra，一键桥接为虚拟 **Joy-Con (L/R)** 或 **Xbox 360 Pro** 手柄。
 
 <p><b>简体中文</b> &nbsp;|&nbsp; <a href="README.en.md">English</a></p>
 
@@ -38,7 +38,7 @@
 
 - **双协议自动握手（BLE 原生直连）**
   - 优先协商官方 Switch 2 Joy-Con 2 `Report 0x05`（逐条校验 `cmd_id` + `sub_id` ACK、拒绝自动重试、特征掩码 `0x37` 与 IMU 未激活自动补发使能）。
-  - 未收到 `0x05` 报文时自动无缝回退至 NYXI Hyperion 3 Ultra 的 `Report 0x07/0x08` 协议。
+  - 未收到 `0x05` 报文时自动无缝回退至 NYXI霓汐星磁Ultra 的 `Report 0x07/0x08` 协议。
 - **双虚拟手柄输出后端，支持运行期热切换**
   - **Joy-Con (L/R)（默认）**：通过 [HIDMaestro](https://github.com/hifihedgehog/HIDMaestro) 创建 `VID 057E / PID 2006·2007` 双虚拟手柄（170B 真机描述符），SDL2 / SDL3 / Steam / 模拟器自动组合成 `Joy-Con (L/R)`，支持 **6 个 SDL 传感器（6 轴 IMU）** 与 **HD 震动 2**。
   - **Xbox 360 Pro**：通过可选的 `ViGEmBus` 驱动提供 **3 子帧立体声 HD 震动合成（`hd_stereo`）**、**2D 圆形径向摇杆死区与曲线**、**陀螺仪瞄准**、**右手光学鼠标**、**截图键 `F12`**、**`GL/GR` 背键映射**与 **`SR` ~15Hz 连发**。
@@ -84,7 +84,7 @@
 
 ```mermaid
 flowchart LR
-    HW["Switch 2 Joy-Con 2<br/>/ NYXI Hyperion 3 Ultra (L/R)"] -->|"BLE (无 0x15 配对指令)"| BLE["双协议 BLE 引擎<br/>Report 0x05 / 0x07·0x08"]
+    HW["Switch 2 Joy-Con 2<br/>/ NYXI霓汐星磁Ultra (L/R)"] -->|"BLE (无 0x15 配对指令)"| BLE["双协议 BLE 引擎<br/>Report 0x05 / 0x07·0x08"]
     BLE --> WD["电量校准 & 联合回报率守护<br/>(0x000E + ThroughputOptimized)"]
     WD --> SVC["BridgeService<br/>(运行期热切换与状态分发)"]
 
@@ -125,7 +125,7 @@ flowchart LR
 1. 前往 GitHub Releases 下载 **`Hyperion3PC-win-x64.zip`** 并完整解压到任意目录。
 2. 双击运行 **`Hyperion3PC.exe`**（按提示授予管理员权限，用于创建虚拟手柄设备）。
 3. 唤醒手柄等待自动连接：
-   - **NYXI Hyperion 3 Ultra**：轻按左右手柄任意键唤醒即可。
+   - **NYXI霓汐星磁Ultra**：轻按左右手柄任意键唤醒即可。
    - **Switch 2 Joy-Con 2**：首次连接长按滑轨内侧 **SYNC 键 3 秒**至跑马灯闪烁；后续轻按任意键重连。
 
 - **Joy-Con (L/R) 模式**开箱即用，直接打开 Steam / 模拟器即可识别。
@@ -159,7 +159,7 @@ flowchart LR
 | **`截图键（Capture）`** | 发送 Win32 **`F12`**（适配 Steam 快速截图） |
 | **`SR`（左右侧键）** | 按住触发约 `15 Hz` 连发（可配置开关） |
 | **`SL`（左右侧键）** | 映射肩键 `LB` / `RB` |
-| **`GL` / `GR`（背键）** | 支持自定义映射为 `ls / rs / a / b / x / y / lb / rb / none`（仅对上报独立背键报文的设备生效；NYXI Hyperion 3 Ultra 请使用板载 `T + GL/GR` 或 KeyLinker） |
+| **`GL` / `GR`（背键）** | 支持自定义映射为 `ls / rs / a / b / x / y / lb / rb / none`（仅对上报独立背键报文的设备生效；NYXI霓汐星磁Ultra 请使用板载 `T + GL/GR` 或 KeyLinker） |
 | **ABXY 布局** | 支持一键切换 **Xbox 物理位置**（下=A、右=B）与 **任天堂文字**（A=A、B=B） |
 
 ---
@@ -326,9 +326,9 @@ TwinBridge/
 </details>
 
 <details>
-<summary><b>NYXI Hyperion 3 Ultra 的 GL / GR 背键为什么无法在软件里单独映射？</b></summary>
+<summary><b>NYXI霓汐星磁Ultra 的 GL / GR 背键为什么无法在软件里单独映射？</b></summary>
 
-软件内的 `GL / GR` 自定义映射仅在手柄固件上报独立背键报文时生效。NYXI Hyperion 3 Ultra 的背键由手柄板载处理，请直接通过手柄的 `T + GL` / `T + GR` 或官方 KeyLinker 应用配置映射。
+软件内的 `GL / GR` 自定义映射仅在手柄固件上报独立背键报文时生效。NYXI霓汐星磁Ultra 的背键由手柄板载处理，请直接通过手柄的 `T + GL` / `T + GR` 或官方 KeyLinker 应用配置映射。
 
 </details>
 
@@ -351,8 +351,8 @@ TwinBridge/
 - 社区与工程文档：[CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md) · [CHANGELOG.md](CHANGELOG.md)。
 
 ### 免责声明（Disclaimer）
-- **非官方与无关联声明**：TwinBridge 为独立的社区开源工具，仅用于个人学习、研究与硬件互操作性测试。本项目**与任天堂株式会社（Nintendo Co., Ltd.）、星磁（NYXI）及其任何关联公司均无任何隶属、合作、授权、赞助或背书关系**。
-- **商标归属**：`Nintendo`、`Switch`、`Switch 2`、`Joy-Con` 等为任天堂株式会社的注册商标或商标；`NYXI`、`星磁`、`Hyperion` 等为 NYXI / 星磁及其各自权利人的商标；`Xbox`、`Windows`（Microsoft）、`Steam`（Valve）、`Apple` 等其余提及的名称均为各自权利人的商标。本仓库仅在客观说明硬件/软件兼容性时进行指示性引用。
+- **非官方与无关联声明**：TwinBridge 为独立的社区开源工具，仅用于个人学习、研究与硬件互操作性测试。本项目**与任天堂株式会社（Nintendo Co., Ltd.）、霓汐星磁（NYXI）及其任何关联公司均无任何隶属、合作、授权、赞助或背书关系**。
+- **商标归属**：`Nintendo`、`Switch`、`Switch 2`、`Joy-Con` 等为任天堂株式会社的注册商标或商标；`NYXI`、`霓汐`、`星磁`、`Hyperion` 等为 NYXI / 霓汐星磁及其各自权利人的商标；`Xbox`、`Windows`（Microsoft）、`Steam`（Valve）、`Apple` 等其余提及的名称均为各自权利人的商标。本仓库仅在客观说明硬件/软件兼容性时进行指示性引用。
 - **按现状提供与责任限制**：依据 [GPL v3](LICENSE) 第 15–16 条，本软件按“现状（AS IS）”提供，不附带任何明示或暗示的担保（包括但不限于适销性、特定用途适用性及不侵权担保）。在任何情况下，作者与贡献者均不对因使用或无法使用本软件（包括但不限于系统或驱动异常、蓝牙连接中断、硬件故障、数据丢失或第三方游戏/平台风控等）所引起的任何直接、间接、附带或后果性损失承担责任。
 - **合法使用与风险自负**：本工具不包含、不分发任何硬件厂商的专有固件、加密密钥或版权资产，也不提供或鼓励任何绕过平台安全校验、反作弊或访问控制的功能。使用者须自行确保仅在合法持有的设备上使用，遵守当地法律法规及相应硬件/平台服务条款，并在启用内核级虚拟驱动（如 `HIDMaestro` 内嵌的 `usbip-win2` 或可选的 `ViGEmBus`）前自行评估风险。
 - **权利人通知**：如任何权利人认为本仓库中的内容侵犯了其合法权益，请通过 GitHub Issue 联系维护者，核实后将及时处理。
