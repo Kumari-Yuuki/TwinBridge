@@ -6,9 +6,8 @@ import asyncio
 import math
 import time
 from dataclasses import dataclass
+from enum import IntFlag
 from typing import Callable, Optional
-
-import vgamepad as vg
 
 from .jc2_protocol import Ns2Bit, ParsedSideFrame
 from .rumble_hd import attach_client, detach_client, get_sender, stop_all_senders
@@ -19,15 +18,35 @@ from .xbox_hd_rumble import XboxHdRumbleSynthesizer
 GYRO_MODES = ("off", "ads", "always")
 EXTRA_BUTTON_CHOICES = ("ls", "rs", "a", "b", "x", "y", "lb", "rb", "none")
 
+class XusbButton(IntFlag):
+    """Standard XInput XUSB_GAMEPAD_* bitmasks matching vgamepad.XUSB_BUTTON."""
+
+    XUSB_GAMEPAD_DPAD_UP = 0x0001
+    XUSB_GAMEPAD_DPAD_DOWN = 0x0002
+    XUSB_GAMEPAD_DPAD_LEFT = 0x0004
+    XUSB_GAMEPAD_DPAD_RIGHT = 0x0008
+    XUSB_GAMEPAD_START = 0x0010
+    XUSB_GAMEPAD_BACK = 0x0020
+    XUSB_GAMEPAD_LEFT_THUMB = 0x0040
+    XUSB_GAMEPAD_RIGHT_THUMB = 0x0080
+    XUSB_GAMEPAD_LEFT_SHOULDER = 0x0100
+    XUSB_GAMEPAD_RIGHT_SHOULDER = 0x0200
+    XUSB_GAMEPAD_GUIDE = 0x0400
+    XUSB_GAMEPAD_A = 0x1000
+    XUSB_GAMEPAD_B = 0x2000
+    XUSB_GAMEPAD_X = 0x4000
+    XUSB_GAMEPAD_Y = 0x8000
+
+
 _EXTRA_BTN_MAP = {
-    "ls": vg.XUSB_BUTTON.XUSB_GAMEPAD_LEFT_THUMB,
-    "rs": vg.XUSB_BUTTON.XUSB_GAMEPAD_RIGHT_THUMB,
-    "a": vg.XUSB_BUTTON.XUSB_GAMEPAD_A,
-    "b": vg.XUSB_BUTTON.XUSB_GAMEPAD_B,
-    "x": vg.XUSB_BUTTON.XUSB_GAMEPAD_X,
-    "y": vg.XUSB_BUTTON.XUSB_GAMEPAD_Y,
-    "lb": vg.XUSB_BUTTON.XUSB_GAMEPAD_LEFT_SHOULDER,
-    "rb": vg.XUSB_BUTTON.XUSB_GAMEPAD_RIGHT_SHOULDER,
+    "ls": XusbButton.XUSB_GAMEPAD_LEFT_THUMB,
+    "rs": XusbButton.XUSB_GAMEPAD_RIGHT_THUMB,
+    "a": XusbButton.XUSB_GAMEPAD_A,
+    "b": XusbButton.XUSB_GAMEPAD_B,
+    "x": XusbButton.XUSB_GAMEPAD_X,
+    "y": XusbButton.XUSB_GAMEPAD_Y,
+    "lb": XusbButton.XUSB_GAMEPAD_LEFT_SHOULDER,
+    "rb": XusbButton.XUSB_GAMEPAD_RIGHT_SHOULDER,
 }
 
 
@@ -201,7 +220,12 @@ class XboxBackend:
         self.sr_turbo = bool(sr_turbo)
         self.on_log = on_log
 
-        self.gamepad = gamepad_factory() if gamepad_factory else vg.VX360Gamepad()
+        if gamepad_factory is not None:
+            self.gamepad = gamepad_factory()
+        else:
+            import vgamepad as vg
+
+            self.gamepad = vg.VX360Gamepad()
         self.calibrator = XboxStickCalibrator(
             phys_travel=phys_travel,
             deadzone=self.deadzone,
@@ -401,17 +425,17 @@ class XboxBackend:
 
         if L.connected:
             b = L.buttons
-            if b & Ns2Bit.UP: add_btn(vg.XUSB_BUTTON.XUSB_GAMEPAD_DPAD_UP)
-            if b & Ns2Bit.DOWN: add_btn(vg.XUSB_BUTTON.XUSB_GAMEPAD_DPAD_DOWN)
-            if b & Ns2Bit.LEFT: add_btn(vg.XUSB_BUTTON.XUSB_GAMEPAD_DPAD_LEFT)
-            if b & Ns2Bit.RIGHT: add_btn(vg.XUSB_BUTTON.XUSB_GAMEPAD_DPAD_RIGHT)
+            if b & Ns2Bit.UP: add_btn(XusbButton.XUSB_GAMEPAD_DPAD_UP)
+            if b & Ns2Bit.DOWN: add_btn(XusbButton.XUSB_GAMEPAD_DPAD_DOWN)
+            if b & Ns2Bit.LEFT: add_btn(XusbButton.XUSB_GAMEPAD_DPAD_LEFT)
+            if b & Ns2Bit.RIGHT: add_btn(XusbButton.XUSB_GAMEPAD_DPAD_RIGHT)
             if b & (Ns2Bit.L | Ns2Bit.SL_L):
-                add_btn(vg.XUSB_BUTTON.XUSB_GAMEPAD_LEFT_SHOULDER, turboable=True)
+                add_btn(XusbButton.XUSB_GAMEPAD_LEFT_SHOULDER, turboable=True)
             if b & Ns2Bit.ZL:
                 if not (turbo_held and not turbo_phase_on):
                     lt_val = 255
-            if b & Ns2Bit.MINUS: add_btn(vg.XUSB_BUTTON.XUSB_GAMEPAD_BACK)
-            if b & Ns2Bit.LS: add_btn(vg.XUSB_BUTTON.XUSB_GAMEPAD_LEFT_THUMB)
+            if b & Ns2Bit.MINUS: add_btn(XusbButton.XUSB_GAMEPAD_BACK)
+            if b & Ns2Bit.LS: add_btn(XusbButton.XUSB_GAMEPAD_LEFT_THUMB)
             if (b & Ns2Bit.GL) and self.gl_map in _EXTRA_BTN_MAP:
                 add_btn(_EXTRA_BTN_MAP[self.gl_map], turboable=(self.gl_map in ("a", "b", "x", "y", "lb", "rb")))
             if (b & Ns2Bit.GR) and self.gr_map in _EXTRA_BTN_MAP and self.gyro.mode != "always":
@@ -422,28 +446,28 @@ class XboxBackend:
             b = R.buttons
             if not self.optical_mouse_active:
                 if self.nintendo_layout:
-                    if b & Ns2Bit.A: add_btn(vg.XUSB_BUTTON.XUSB_GAMEPAD_A, turboable=True)
-                    if b & Ns2Bit.B: add_btn(vg.XUSB_BUTTON.XUSB_GAMEPAD_B, turboable=True)
-                    if b & Ns2Bit.X: add_btn(vg.XUSB_BUTTON.XUSB_GAMEPAD_X, turboable=True)
-                    if b & Ns2Bit.Y: add_btn(vg.XUSB_BUTTON.XUSB_GAMEPAD_Y, turboable=True)
+                    if b & Ns2Bit.A: add_btn(XusbButton.XUSB_GAMEPAD_A, turboable=True)
+                    if b & Ns2Bit.B: add_btn(XusbButton.XUSB_GAMEPAD_B, turboable=True)
+                    if b & Ns2Bit.X: add_btn(XusbButton.XUSB_GAMEPAD_X, turboable=True)
+                    if b & Ns2Bit.Y: add_btn(XusbButton.XUSB_GAMEPAD_Y, turboable=True)
                 else:
-                    if b & Ns2Bit.B: add_btn(vg.XUSB_BUTTON.XUSB_GAMEPAD_A, turboable=True)
-                    if b & Ns2Bit.A: add_btn(vg.XUSB_BUTTON.XUSB_GAMEPAD_B, turboable=True)
-                    if b & Ns2Bit.Y: add_btn(vg.XUSB_BUTTON.XUSB_GAMEPAD_X, turboable=True)
-                    if b & Ns2Bit.X: add_btn(vg.XUSB_BUTTON.XUSB_GAMEPAD_Y, turboable=True)
+                    if b & Ns2Bit.B: add_btn(XusbButton.XUSB_GAMEPAD_A, turboable=True)
+                    if b & Ns2Bit.A: add_btn(XusbButton.XUSB_GAMEPAD_B, turboable=True)
+                    if b & Ns2Bit.Y: add_btn(XusbButton.XUSB_GAMEPAD_X, turboable=True)
+                    if b & Ns2Bit.X: add_btn(XusbButton.XUSB_GAMEPAD_Y, turboable=True)
 
                 if b & (Ns2Bit.R | Ns2Bit.SL_R):
-                    add_btn(vg.XUSB_BUTTON.XUSB_GAMEPAD_RIGHT_SHOULDER, turboable=True)
+                    add_btn(XusbButton.XUSB_GAMEPAD_RIGHT_SHOULDER, turboable=True)
                 if b & Ns2Bit.ZR:
                     if not (turbo_held and not turbo_phase_on):
                         rt_val = 255
-                if b & Ns2Bit.RS: add_btn(vg.XUSB_BUTTON.XUSB_GAMEPAD_RIGHT_THUMB)
+                if b & Ns2Bit.RS: add_btn(XusbButton.XUSB_GAMEPAD_RIGHT_THUMB)
 
                 rx_f = max(-1.0, min(1.0, R.stick_x + self._gyro_offset_x))
                 ry_f = max(-1.0, min(1.0, R.stick_y + self._gyro_offset_y))
 
-            if b & Ns2Bit.PLUS: add_btn(vg.XUSB_BUTTON.XUSB_GAMEPAD_START)
-            if b & Ns2Bit.HOME: add_btn(vg.XUSB_BUTTON.XUSB_GAMEPAD_GUIDE)
+            if b & Ns2Bit.PLUS: add_btn(XusbButton.XUSB_GAMEPAD_START)
+            if b & Ns2Bit.HOME: add_btn(XusbButton.XUSB_GAMEPAD_GUIDE)
             if (b & Ns2Bit.GL) and self.gl_map in _EXTRA_BTN_MAP:
                 add_btn(_EXTRA_BTN_MAP[self.gl_map], turboable=(self.gl_map in ("a", "b", "x", "y", "lb", "rb")))
             if (b & Ns2Bit.GR) and self.gr_map in _EXTRA_BTN_MAP and self.gyro.mode != "always":
