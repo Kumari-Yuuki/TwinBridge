@@ -38,6 +38,7 @@ jobs:
       - name: Run offline unit and GUI tests
         env:
           HYPERION_SKIP_HW_TESTS: "1"
+          PYTHONUTF8: "1"
         run: |
           python tests/verify_all.py
           python tests/verify_gui.py
