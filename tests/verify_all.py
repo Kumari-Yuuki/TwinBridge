@@ -29,6 +29,7 @@ from core.jc2_protocol import (
     NyxiBleManager,
     ParsedSideFrame,
     QuatMotionDecoder,
+    _decode_power_byte,
     build_official_cmd14_init_commands,
     parse_report_05,
     parse_report_07_left,
@@ -94,7 +95,17 @@ def test_real_nyxi_packets() -> None:
     f1 = parse_report_07_left(left_pkt1, dec_l)
     assert f1 is not None
     assert (f1.raw_x, f1.raw_y) == (2048, 2048)
-    assert f1.battery_pct == 89
+    assert f1.battery_pct == 100 and not f1.charging
+    assert _decode_power_byte(0x20) == (100, False)
+    assert _decode_power_byte(0x21) == (100, True)
+    assert _decode_power_byte(0x22) == (100, True)
+    assert _decode_power_byte(0x23) == (100, True)
+    assert _decode_power_byte(0x24) == (100, False)
+    assert _decode_power_byte(0x1C) == (88, False)
+    assert _decode_power_byte(0x18) == (75, False)
+    assert _decode_power_byte(0x10) == (50, False)
+    assert _decode_power_byte(0x08) == (25, False)
+    assert _decode_power_byte(0x00) == (0, False)
     assert f1.has_imu
     ax, ay, az, gx, gy, gz = f1.imu_raw
     anorm = math.sqrt(ax * ax + ay * ay + az * az)
@@ -774,7 +785,7 @@ def test_official_joycon2_report05_and_dual_handshake() -> None:
                 self.notifies[uuid.lower()] = cb
                 if uuid.lower() == SIDE_UUIDS["L"]["report"].lower():
                     sample_07 = bytearray(63)
-                    sample_07[1] = 0x1C  # level 7 -> 78%, not charging
+                    sample_07[1] = 0x1C  # level 7 -> 88%, not charging
                     cb(None, sample_07)
 
             async def stop_notify(self, uuid):
@@ -790,15 +801,15 @@ def test_official_joycon2_report05_and_dual_handshake() -> None:
             ok = await mgr_pwr._sample_official_power_info(pwr_client, "L", timeout=0.5)
             assert ok, "expected _sample_official_power_info to succeed"
             assert SIDE_UUIDS["L"]["report"].lower() in pwr_client.stopped
-            assert mgr_pwr.battery_pct["L"] == 78 and not mgr_pwr.charging["L"]
+            assert mgr_pwr.battery_pct["L"] == 88 and not mgr_pwr.charging["L"]
             low_mv_pkt = bytearray(pkt_l)
             struct.pack_into("<H", low_mv_pkt, 31, 3321)  # would compute 0% without override
             low_mv_pkt[33] = 0x00
             mgr_pwr._dispatch_packet("L", low_mv_pkt, is_report_05=True)
-            assert len(frames_pwr) == 1 and frames_pwr[0].battery_pct == 78, (
-                f"expected authoritative 78%, got {frames_pwr[0].battery_pct}"
+            assert len(frames_pwr) == 1 and frames_pwr[0].battery_pct == 88, (
+                f"expected authoritative 88%, got {frames_pwr[0].battery_pct}"
             )
-            assert mgr_pwr.battery_pct["L"] == 78
+            assert mgr_pwr.battery_pct["L"] == 88
 
         asyncio.run(_run_pwr())
 
@@ -858,6 +869,108 @@ def test_official_joycon2_report05_and_dual_handshake() -> None:
     print("  PASS: Official Joy-Con 2 Report 0x05, ACK retry, Power Info override & dual-protocol handshake")
 
 
+def test_audit_regressions() -> None:
+    print("[6/7] Testing gyro scale, Xbox runtime rumble toggle, NaN/Inf config, & JoyCon1 diff dedup...")
+    from core.config_store import BridgeConfig
+
+    # 1. Exact JC2 -> JC1 gyro scale (100 dps: 1638 raw JC2 -> ~1428 raw JC1 -> ~100.0 dps)
+    _, _, _, gx_r, gy_r, gz_r = imu_jc2_to_jc1("L", (0, 0, 4096, 1638, 0, 0))
+    assert gx_r == 0 and gz_r == 0
+    assert abs(abs(gy_r) - 1428) <= 1, f"expected ~1428 JC1 raw for 100 dps, got {gy_r}"
+    recovered_dps = abs(gy_r) * (936.0 / 13371.0)
+    assert abs(recovered_dps - 100.0) < 0.2, f"gyro roundtrip drifted: {recovered_dps:.3f} dps"
+
+    # 2. BridgeConfig rejects NaN / Inf and falls back to defaults
+    bad = BridgeConfig(deadzone=float("nan"), gyro_sens=float("inf")).sanitized()
+    assert bad.deadzone == 0.02, f"expected default deadzone 0.02 for NaN, got {bad.deadzone}"
+    assert bad.gyro_sens == 2.5, f"expected default gyro_sens 2.5 for Inf, got {bad.gyro_sens}"
+
+    # 3. XboxBackend started with enable_rumble=False still registers callback & honors runtime enable
+    class _FakeRumblePad:
+        def __init__(self) -> None:
+            self.cb = None
+            self.unregistered = False
+
+        def register_notification(self, callback_function=None) -> None:
+            self.cb = callback_function
+
+        def unregister_notification(self) -> None:
+            self.unregistered = True
+
+        def reset(self) -> None:
+            pass
+
+        def press_button(self, _b) -> None:
+            pass
+
+        def left_trigger(self, value=0) -> None:
+            pass
+
+        def right_trigger(self, value=0) -> None:
+            pass
+
+        def left_joystick_float(self, x_value_float=0.0, y_value_float=0.0) -> None:
+            pass
+
+        def right_joystick_float(self, x_value_float=0.0, y_value_float=0.0) -> None:
+            pass
+
+        def update(self) -> None:
+            pass
+
+    pad = _FakeRumblePad()
+    xb = XboxBackend(enable_rumble=False, gamepad_factory=lambda: pad)
+    assert pad.cb is not None, "notification callback should always be registered"
+    orig_synth = xb.rumble_synth.synthesize
+    calls = 0
+
+    def _spy_synth(lm: int, sm: int):
+        nonlocal calls
+        calls += 1
+        return orig_synth(lm, sm)
+
+    xb.rumble_synth.synthesize = _spy_synth
+    try:
+        xb._on_xbox_rumble(None, None, 200, 100, 0, None)
+        assert calls == 0, "rumble callback should be ignored while enable_rumble=False"
+        xb.enable_rumble = True
+        xb._on_xbox_rumble(None, None, 200, 100, 0, None)
+        assert calls == 1, "rumble callback should fire after runtime enable_rumble=True"
+    finally:
+        xb.close()
+    assert pad.unregistered, "close() should unregister notification callback"
+
+    # 4. JoyCon1Backend.push_update emits atomic FRAME when both change, STATE/IMU individually, and skips unchanged
+    sent_payloads: list[str] = []
+    jc1 = JoyCon1Backend(auto_start=False)
+    jc1._started = True
+    jc1._sock = object()  # type: ignore[assignment]
+    jc1._send_raw = lambda txt: sent_payloads.append(txt)  # type: ignore[method-assign]
+    jc1.push_update("L")
+    assert len(sent_payloads) == 1 and sent_payloads[0].startswith("FRAME L "), f"expected FRAME L, got {sent_payloads}"
+    assert "STATE " not in sent_payloads[0] and "IMU " not in sent_payloads[0]
+    sent_payloads.clear()
+    jc1.push_update("L")
+    assert sent_payloads == [], f"expected unchanged L update to be skipped, got {sent_payloads}"
+    jc1._bits["L"] = int(Ns2Bit.UP)
+    jc1.push_update("L")
+    assert len(sent_payloads) == 1 and sent_payloads[0].startswith("STATE L "), f"expected STATE L, got {sent_payloads}"
+    assert "FRAME " not in sent_payloads[0] and "IMU " not in sent_payloads[0]
+    assert "STATE R " not in sent_payloads[0] and "IMU R " not in sent_payloads[0]
+    sent_payloads.clear()
+    jc1._imus["L"] = (10, 20, 4096, 1, 2, 3)
+    jc1.push_update("L")
+    assert len(sent_payloads) == 1 and sent_payloads[0].startswith("IMU L "), f"expected IMU L, got {sent_payloads}"
+    assert "FRAME " not in sent_payloads[0] and "STATE " not in sent_payloads[0]
+    sent_payloads.clear()
+    jc1._bits["L"] = int(Ns2Bit.DOWN)
+    jc1._imus["L"] = (11, 22, 4096, 4, 5, 6)
+    jc1.push_update("L")
+    assert len(sent_payloads) == 1 and sent_payloads[0].startswith("FRAME L "), f"expected FRAME L, got {sent_payloads}"
+    jc1._sock = None
+    print("  PASS: audit regressions (gyro scale, NaN/Inf, Xbox runtime rumble, JoyCon1 FRAME/diff)")
+
+
 def main() -> None:
     test_viiper_stick_calibration()
     test_real_nyxi_packets()
@@ -865,6 +978,7 @@ def main() -> None:
     test_xbox_regression()
     test_mouse_report_decode()
     test_official_joycon2_report05_and_dual_handshake()
+    test_audit_regressions()
     if env_bool("HYPERION_SKIP_HW_TESTS", False):
         print("[6/6] [SKIP] Live HIDMaestro + SDL2 test (HYPERION_SKIP_HW_TESTS=1)")
     else:

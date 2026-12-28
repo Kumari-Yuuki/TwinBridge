@@ -4,10 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import shutil
 import socket
 import subprocess
-import sys
 import threading
 import time
 from pathlib import Path
@@ -135,6 +133,8 @@ class JoyCon1Backend:
             "L": (0, 0, 4096, 0, 0, 0),
             "R": (0, 0, 4096, 0, 0, 0),
         }
+        self._last_pushed_state: dict[str, Optional[tuple]] = {"L": None, "R": None}
+        self._last_pushed_imu: dict[str, Optional[tuple]] = {"L": None, "R": None}
 
         self._sock: Optional[socket.socket] = None
         self._rbuf = bytearray()
@@ -249,6 +249,9 @@ class JoyCon1Backend:
         self._started = True
         self._ever_started = True
         self._stop = False
+        with self._lock:
+            self._last_pushed_state = {"L": None, "R": None}
+            self._last_pushed_imu = {"L": None, "R": None}
         self._read_thread = threading.Thread(target=self._reader_loop, daemon=True, name="hmbridge-reader")
         self._read_thread.start()
         self._log("[JoyCon1] HIDMaestro 虚拟 Joy-Con (L) & Joy-Con (R) [VID 057E / PID 2006·2007] 已就绪！")
@@ -363,7 +366,9 @@ class JoyCon1Backend:
             self._bits[side] = 0
             self._sticks[side] = (2048, 2048)
             self._imus[side] = (0, 0, 4096, 0, 0, 0)
-        self.push_update()
+            self._last_pushed_state[side] = None
+            self._last_pushed_imu[side] = None
+        self.push_update(side)
 
     def on_frame(self, frame: ParsedSideFrame) -> None:
         side = frame.side
@@ -412,40 +417,55 @@ class JoyCon1Backend:
         if not self._started or self._sock is None:
             return
         try:
-            with self._lock:
-                bits_l = self._bits["L"]
-                bits_r = self._bits["R"]
-                lx, ly = self._sticks["L"]
-                rx, ry = self._sticks["R"]
-                imu_l = self._imus["L"]
-                imu_r = self._imus["R"]
-
-            bl = ns2_to_hm(bits_l, "L")
-            br = ns2_to_hm(bits_r, "R")
-            hat_l = ns2_hat_degrees(bits_l)
-            hat_r = ns2_hat_degrees(bits_r)
-            hl = "-1" if hat_l is None else f"{hat_l:.1f}"
-            hr = "-1" if hat_r is None else f"{hat_r:.1f}"
-
+            targets = ("L", "R") if side is None else (side,)
             lines: list[str] = []
-            if side is None or side == "L":
-                lines.append(f"STATE L {bl} {lx} {ly} {rx} {ry} {hl}\n")
-                lines.append(f"IMU L {imu_l[0]} {imu_l[1]} {imu_l[2]} {imu_l[3]} {imu_l[4]} {imu_l[5]}\n")
-            if side is None or side == "R":
-                lines.append(f"STATE R {br} {lx} {ly} {rx} {ry} {hr}\n")
-                lines.append(f"IMU R {imu_r[0]} {imu_r[1]} {imu_r[2]} {imu_r[3]} {imu_r[4]} {imu_r[5]}\n")
-            self._send_raw("".join(lines))
+            with self._lock:
+                for s in targets:
+                    bits = self._bits[s]
+                    sx, sy = self._sticks[s]
+                    imu = self._imus[s]
+                    state_sig = (bits, sx, sy)
+                    state_changed = state_sig != self._last_pushed_state[s]
+                    imu_changed = imu != self._last_pushed_imu[s]
+                    if state_changed and imu_changed:
+                        btn = ns2_to_hm(bits, s)
+                        hat = ns2_hat_degrees(bits)
+                        hs = "-1" if hat is None else f"{hat:.1f}"
+                        lines.append(
+                            f"FRAME {s} {btn} {sx} {sy} {hs} "
+                            f"{imu[0]} {imu[1]} {imu[2]} {imu[3]} {imu[4]} {imu[5]}\n"
+                        )
+                        self._last_pushed_state[s] = state_sig
+                        self._last_pushed_imu[s] = imu
+                    elif state_changed:
+                        btn = ns2_to_hm(bits, s)
+                        hat = ns2_hat_degrees(bits)
+                        hs = "-1" if hat is None else f"{hat:.1f}"
+                        if s == "L":
+                            lines.append(f"STATE L {btn} {sx} {sy} 2048 2048 {hs}\n")
+                        else:
+                            lines.append(f"STATE R {btn} 2048 2048 {sx} {sy} {hs}\n")
+                        self._last_pushed_state[s] = state_sig
+                    elif imu_changed:
+                        lines.append(f"IMU {s} {imu[0]} {imu[1]} {imu[2]} {imu[3]} {imu[4]} {imu[5]}\n")
+                        self._last_pushed_imu[s] = imu
+            if lines:
+                self._send_raw("".join(lines))
         except Exception as exc:
             if self.debug:
                 print(f"[JoyCon1] push_update error: {exc}")
 
     def _close_conn(self) -> None:
-        if self._sock:
+        with self._lock:
+            sock = self._sock
+            self._sock = None
+            self._last_pushed_state = {"L": None, "R": None}
+            self._last_pushed_imu = {"L": None, "R": None}
+        if sock:
             try:
-                self._sock.close()
+                sock.close()
             except Exception:
                 pass
-            self._sock = None
 
     def close(self) -> None:
         self._stop = True
@@ -453,9 +473,12 @@ class JoyCon1Backend:
         if self._sock:
             try:
                 self._send_raw("QUIT\n")
-                self._read_reply(0.6)
             except Exception:
                 pass
+        rt = self._read_thread
+        if rt is not None and rt.is_alive() and rt is not threading.current_thread():
+            rt.join(timeout=0.5)
+        self._read_thread = None
         self._close_conn()
         if self._proc:
             try:

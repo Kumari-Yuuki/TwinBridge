@@ -130,7 +130,7 @@ internal sealed class BridgeServer : IDisposable
                     {
                         continue;
                     }
-                    if (!ProcessCommand(line.Trim()))
+                    if (!ProcessCommand(line))
                     {
                         break;
                     }
@@ -156,59 +156,89 @@ internal sealed class BridgeServer : IDisposable
         }
     }
 
+    private static bool TryNextToken(ref ReadOnlySpan<char> remaining, out ReadOnlySpan<char> token)
+    {
+        int i = 0;
+        while (i < remaining.Length && char.IsWhiteSpace(remaining[i]))
+        {
+            i++;
+        }
+        if (i >= remaining.Length)
+        {
+            remaining = ReadOnlySpan<char>.Empty;
+            token = ReadOnlySpan<char>.Empty;
+            return false;
+        }
+        int start = i;
+        while (i < remaining.Length && !char.IsWhiteSpace(remaining[i]))
+        {
+            i++;
+        }
+        token = remaining.Slice(start, i - start);
+        remaining = remaining.Slice(i);
+        return true;
+    }
+
     private bool ProcessCommand(string line)
     {
-        string[] parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length == 0)
+        ReadOnlySpan<char> rest = line.AsSpan();
+        if (!TryNextToken(ref rest, out ReadOnlySpan<char> cmd))
         {
             return true;
         }
 
-        string cmd = parts[0].ToUpperInvariant();
-        switch (cmd)
+        if (cmd.Equals("FRAME", StringComparison.OrdinalIgnoreCase))
         {
-            case "HELLO":
-                SendLine("OK HELLO");
-                return true;
-
-            case "INIT":
-                try
-                {
-                    EnsureInitialized();
-                    SendLine("OK");
-                }
-                catch (Exception ex)
-                {
-                    SendLine("ERR " + SanitizeLine(ex.Message));
-                }
-                return true;
-
-            case "SUB":
-                lock (_writeLock)
-                {
-                    _subscribed = true;
-                }
-                SendLine("OK SUB");
-                return true;
-
-            case "STATE":
-                HandleStateCommand(parts);
-                return true;
-
-            case "IMU":
-                HandleImuCommand(parts);
-                return true;
-
-            case "QUIT":
-                _stopping = true;
-                SendLine("OK QUIT");
-                DisposeDevices();
-                return false;
-
-            default:
-                SendLine("ERR UNKNOWN_CMD");
-                return true;
+            HandleFrameCommand(rest);
+            return true;
         }
+        if (cmd.Equals("STATE", StringComparison.OrdinalIgnoreCase))
+        {
+            HandleStateCommand(rest);
+            return true;
+        }
+        if (cmd.Equals("IMU", StringComparison.OrdinalIgnoreCase))
+        {
+            HandleImuCommand(rest);
+            return true;
+        }
+        if (cmd.Equals("HELLO", StringComparison.OrdinalIgnoreCase))
+        {
+            SendLine("OK HELLO");
+            return true;
+        }
+        if (cmd.Equals("INIT", StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                EnsureInitialized();
+                SendLine("OK");
+            }
+            catch (Exception ex)
+            {
+                SendLine("ERR " + SanitizeLine(ex.Message));
+            }
+            return true;
+        }
+        if (cmd.Equals("SUB", StringComparison.OrdinalIgnoreCase))
+        {
+            lock (_writeLock)
+            {
+                _subscribed = true;
+            }
+            SendLine("OK SUB");
+            return true;
+        }
+        if (cmd.Equals("QUIT", StringComparison.OrdinalIgnoreCase))
+        {
+            _stopping = true;
+            SendLine("OK QUIT");
+            DisposeDevices();
+            return false;
+        }
+
+        SendLine("ERR UNKNOWN_CMD");
+        return true;
     }
 
     private void EnsureInitialized()
@@ -237,16 +267,8 @@ internal sealed class BridgeServer : IDisposable
             HMProfile rightProfile = ctx.GetProfile("joycon-r")
                 ?? throw new InvalidOperationException("Profile 'joycon-r' not found.");
 
-            (_leftX, _leftY) = (HMAxis.X, HMAxis.Y);
-            (_rightX, _rightY) = (HMAxis.Rx, HMAxis.Ry);
-            if (leftProfile.Sticks.Count > 0 && leftProfile.Sticks[0].XAxis != HMAxis.None && leftProfile.Sticks[0].YAxis != HMAxis.None)
-            {
-                (_leftX, _leftY) = (leftProfile.Sticks[0].XAxis, leftProfile.Sticks[0].YAxis);
-            }
-            if (rightProfile.Sticks.Count > 1 && rightProfile.Sticks[1].XAxis != HMAxis.None && rightProfile.Sticks[1].YAxis != HMAxis.None)
-            {
-                (_rightX, _rightY) = (rightProfile.Sticks[1].XAxis, rightProfile.Sticks[1].YAxis);
-            }
+            (_leftX, _leftY) = ResolveStickAxes(leftProfile, HMAxis.X, HMAxis.Y);
+            (_rightX, _rightY) = ResolveStickAxes(rightProfile, HMAxis.Rx, HMAxis.Ry);
             _leftState = CreateNeutralState(_leftX, _leftY);
             _rightState = CreateNeutralState(_rightX, _rightY);
 
@@ -283,20 +305,83 @@ internal sealed class BridgeServer : IDisposable
         return (fallbackX, fallbackY);
     }
 
-    private void HandleStateCommand(string[] parts)
+    private static void ApplyStateLocked(
+        ref HMGamepadState st,
+        HMAxis xAxis,
+        HMAxis yAxis,
+        uint btnMask,
+        int rawX,
+        int rawY,
+        float hatDeg)
     {
-        if (parts.Length < 8)
+        // joycon-l/r.json declare stick12-pair with invert=true:
+        // raw 4095 (UP) -> normalized 0.0 -> wire 3584 -> SDL -32768 (UP).
+        st.Axes ??= new Dictionary<HMAxis, float>(2);
+        st.Axes[xAxis] = Math.Clamp(rawX / 4095.0f, 0.0f, 1.0f);
+        st.Axes[yAxis] = Math.Clamp(1.0f - (rawY / 4095.0f), 0.0f, 1.0f);
+        st.Buttons = (HMButton)btnMask;
+        st.HatDegrees = hatDeg < 0.0f ? null : hatDeg;
+    }
+
+    private static void ApplyImuLocked(
+        ref HMGamepadState st,
+        bool isLeft,
+        int ax,
+        int ay,
+        int az,
+        int gx,
+        int gy,
+        int gz)
+    {
+        // Exact inverse of joycon-l.json / joycon-r.json stateBlock IMU field transforms.
+        if (isLeft)
+        {
+            st.AccelGZ = -ax / AccelScale;
+            st.AccelGX = -ay / AccelScale;
+            st.AccelGY = az / AccelScale;
+            st.GyroDpsZ = -gx * GyroWireToDps;
+            st.GyroDpsX = -gy * GyroWireToDps;
+            st.GyroDpsY = gz * GyroWireToDps;
+        }
+        else
+        {
+            st.AccelGZ = ax / AccelScale;
+            st.AccelGX = -ay / AccelScale;
+            st.AccelGY = -az / AccelScale;
+            st.GyroDpsZ = gx * GyroWireToDps;
+            st.GyroDpsX = -gy * GyroWireToDps;
+            st.GyroDpsY = -gz * GyroWireToDps;
+        }
+    }
+
+    private void HandleFrameCommand(ReadOnlySpan<char> rest)
+    {
+        if (!TryNextToken(ref rest, out ReadOnlySpan<char> sideTok)
+            || !TryNextToken(ref rest, out ReadOnlySpan<char> btnTok)
+            || !TryNextToken(ref rest, out ReadOnlySpan<char> rawXTok)
+            || !TryNextToken(ref rest, out ReadOnlySpan<char> rawYTok)
+            || !TryNextToken(ref rest, out ReadOnlySpan<char> hatTok)
+            || !TryNextToken(ref rest, out ReadOnlySpan<char> axTok)
+            || !TryNextToken(ref rest, out ReadOnlySpan<char> ayTok)
+            || !TryNextToken(ref rest, out ReadOnlySpan<char> azTok)
+            || !TryNextToken(ref rest, out ReadOnlySpan<char> gxTok)
+            || !TryNextToken(ref rest, out ReadOnlySpan<char> gyTok)
+            || !TryNextToken(ref rest, out ReadOnlySpan<char> gzTok))
         {
             return;
         }
 
-        bool isLeft = parts[1].StartsWith("L", StringComparison.OrdinalIgnoreCase);
-        if (!uint.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out uint btnMask)
-            || !int.TryParse(parts[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out int lx)
-            || !int.TryParse(parts[4], NumberStyles.Integer, CultureInfo.InvariantCulture, out int ly)
-            || !int.TryParse(parts[5], NumberStyles.Integer, CultureInfo.InvariantCulture, out int rx)
-            || !int.TryParse(parts[6], NumberStyles.Integer, CultureInfo.InvariantCulture, out int ry)
-            || !float.TryParse(parts[7], NumberStyles.Float, CultureInfo.InvariantCulture, out float hatDeg))
+        bool isLeft = sideTok[0] == 'L' || sideTok[0] == 'l';
+        if (!uint.TryParse(btnTok, NumberStyles.Integer, CultureInfo.InvariantCulture, out uint btnMask)
+            || !int.TryParse(rawXTok, NumberStyles.Integer, CultureInfo.InvariantCulture, out int rawX)
+            || !int.TryParse(rawYTok, NumberStyles.Integer, CultureInfo.InvariantCulture, out int rawY)
+            || !float.TryParse(hatTok, NumberStyles.Float, CultureInfo.InvariantCulture, out float hatDeg)
+            || !int.TryParse(axTok, NumberStyles.Integer, CultureInfo.InvariantCulture, out int ax)
+            || !int.TryParse(ayTok, NumberStyles.Integer, CultureInfo.InvariantCulture, out int ay)
+            || !int.TryParse(azTok, NumberStyles.Integer, CultureInfo.InvariantCulture, out int az)
+            || !int.TryParse(gxTok, NumberStyles.Integer, CultureInfo.InvariantCulture, out int gx)
+            || !int.TryParse(gyTok, NumberStyles.Integer, CultureInfo.InvariantCulture, out int gy)
+            || !int.TryParse(gzTok, NumberStyles.Integer, CultureInfo.InvariantCulture, out int gz))
         {
             return;
         }
@@ -310,37 +395,32 @@ internal sealed class BridgeServer : IDisposable
             }
 
             ref HMGamepadState st = ref (isLeft ? ref _leftState : ref _rightState);
-            HMAxis xAxis = isLeft ? _leftX : _rightX;
-            HMAxis yAxis = isLeft ? _leftY : _rightY;
-            int rawX = isLeft ? lx : rx;
-            int rawY = isLeft ? ly : ry;
-
-            // joycon-l/r.json declare stick12-pair with invert=true:
-            // raw 4095 (UP) -> normalized 0.0 -> wire 3584 -> SDL -32768 (UP).
-            st.Axes ??= new Dictionary<HMAxis, float>(2);
-            st.Axes[xAxis] = Math.Clamp(rawX / 4095.0f, 0.0f, 1.0f);
-            st.Axes[yAxis] = Math.Clamp(1.0f - (rawY / 4095.0f), 0.0f, 1.0f);
-            st.Buttons = (HMButton)btnMask;
-            st.HatDegrees = hatDeg < 0.0f ? null : hatDeg;
-
+            ApplyStateLocked(ref st, isLeft ? _leftX : _rightX, isLeft ? _leftY : _rightY, btnMask, rawX, rawY, hatDeg);
+            ApplyImuLocked(ref st, isLeft, ax, ay, az, gx, gy, gz);
             ctrl.SubmitState(in st);
         }
     }
 
-    private void HandleImuCommand(string[] parts)
+    private void HandleStateCommand(ReadOnlySpan<char> rest)
     {
-        if (parts.Length < 8)
+        if (!TryNextToken(ref rest, out ReadOnlySpan<char> sideTok)
+            || !TryNextToken(ref rest, out ReadOnlySpan<char> btnTok)
+            || !TryNextToken(ref rest, out ReadOnlySpan<char> lxTok)
+            || !TryNextToken(ref rest, out ReadOnlySpan<char> lyTok)
+            || !TryNextToken(ref rest, out ReadOnlySpan<char> rxTok)
+            || !TryNextToken(ref rest, out ReadOnlySpan<char> ryTok)
+            || !TryNextToken(ref rest, out ReadOnlySpan<char> hatTok))
         {
             return;
         }
 
-        bool isLeft = parts[1].StartsWith("L", StringComparison.OrdinalIgnoreCase);
-        if (!int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out int ax)
-            || !int.TryParse(parts[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out int ay)
-            || !int.TryParse(parts[4], NumberStyles.Integer, CultureInfo.InvariantCulture, out int az)
-            || !int.TryParse(parts[5], NumberStyles.Integer, CultureInfo.InvariantCulture, out int gx)
-            || !int.TryParse(parts[6], NumberStyles.Integer, CultureInfo.InvariantCulture, out int gy)
-            || !int.TryParse(parts[7], NumberStyles.Integer, CultureInfo.InvariantCulture, out int gz))
+        bool isLeft = sideTok[0] == 'L' || sideTok[0] == 'l';
+        if (!uint.TryParse(btnTok, NumberStyles.Integer, CultureInfo.InvariantCulture, out uint btnMask)
+            || !int.TryParse(lxTok, NumberStyles.Integer, CultureInfo.InvariantCulture, out int lx)
+            || !int.TryParse(lyTok, NumberStyles.Integer, CultureInfo.InvariantCulture, out int ly)
+            || !int.TryParse(rxTok, NumberStyles.Integer, CultureInfo.InvariantCulture, out int rx)
+            || !int.TryParse(ryTok, NumberStyles.Integer, CultureInfo.InvariantCulture, out int ry)
+            || !float.TryParse(hatTok, NumberStyles.Float, CultureInfo.InvariantCulture, out float hatDeg))
         {
             return;
         }
@@ -354,26 +434,52 @@ internal sealed class BridgeServer : IDisposable
             }
 
             ref HMGamepadState st = ref (isLeft ? ref _leftState : ref _rightState);
-            // Exact inverse of joycon-l.json / joycon-r.json stateBlock IMU field transforms.
-            if (isLeft)
+            ApplyStateLocked(
+                ref st,
+                isLeft ? _leftX : _rightX,
+                isLeft ? _leftY : _rightY,
+                btnMask,
+                isLeft ? lx : rx,
+                isLeft ? ly : ry,
+                hatDeg);
+            ctrl.SubmitState(in st);
+        }
+    }
+
+    private void HandleImuCommand(ReadOnlySpan<char> rest)
+    {
+        if (!TryNextToken(ref rest, out ReadOnlySpan<char> sideTok)
+            || !TryNextToken(ref rest, out ReadOnlySpan<char> axTok)
+            || !TryNextToken(ref rest, out ReadOnlySpan<char> ayTok)
+            || !TryNextToken(ref rest, out ReadOnlySpan<char> azTok)
+            || !TryNextToken(ref rest, out ReadOnlySpan<char> gxTok)
+            || !TryNextToken(ref rest, out ReadOnlySpan<char> gyTok)
+            || !TryNextToken(ref rest, out ReadOnlySpan<char> gzTok))
+        {
+            return;
+        }
+
+        bool isLeft = sideTok[0] == 'L' || sideTok[0] == 'l';
+        if (!int.TryParse(axTok, NumberStyles.Integer, CultureInfo.InvariantCulture, out int ax)
+            || !int.TryParse(ayTok, NumberStyles.Integer, CultureInfo.InvariantCulture, out int ay)
+            || !int.TryParse(azTok, NumberStyles.Integer, CultureInfo.InvariantCulture, out int az)
+            || !int.TryParse(gxTok, NumberStyles.Integer, CultureInfo.InvariantCulture, out int gx)
+            || !int.TryParse(gyTok, NumberStyles.Integer, CultureInfo.InvariantCulture, out int gy)
+            || !int.TryParse(gzTok, NumberStyles.Integer, CultureInfo.InvariantCulture, out int gz))
+        {
+            return;
+        }
+
+        lock (_stateLock)
+        {
+            HMController? ctrl = isLeft ? _leftCtrl : _rightCtrl;
+            if (ctrl == null)
             {
-                st.AccelGZ = -ax / AccelScale;
-                st.AccelGX = -ay / AccelScale;
-                st.AccelGY = az / AccelScale;
-                st.GyroDpsZ = -gx * GyroWireToDps;
-                st.GyroDpsX = -gy * GyroWireToDps;
-                st.GyroDpsY = gz * GyroWireToDps;
-            }
-            else
-            {
-                st.AccelGZ = ax / AccelScale;
-                st.AccelGX = -ay / AccelScale;
-                st.AccelGY = -az / AccelScale;
-                st.GyroDpsZ = gx * GyroWireToDps;
-                st.GyroDpsX = -gy * GyroWireToDps;
-                st.GyroDpsY = -gz * GyroWireToDps;
+                return;
             }
 
+            ref HMGamepadState st = ref (isLeft ? ref _leftState : ref _rightState);
+            ApplyImuLocked(ref st, isLeft, ax, ay, az, gx, gy, gz);
             ctrl.SubmitState(in st);
         }
     }

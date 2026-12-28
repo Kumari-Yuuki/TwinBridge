@@ -16,7 +16,6 @@ JC1_NEUTRAL = bytes((0x00, 0x01, 0x40, 0x40))
 JC1_HF_AMP_MIN = 0x00
 JC1_HF_AMP_MAX = 0xC8
 JC1_LF_AMP_ZERO = 0x40
-JC1_LF_AMP_MAX = 0x72
 
 JC2_RUMBLE_MAX = 29000
 JC2_HF_FREQ = 0x187
@@ -60,13 +59,6 @@ def decode_jc1_block(blk: bytes) -> tuple[int, int, int, int]:
     lf_freq = b2 & 0x7F
     lf_amp = ((b2 & 0x80) << 1) | b3
     return (hf_freq, hf_amp, lf_freq, lf_amp)
-
-
-def is_neutral(blk: bytes) -> bool:
-    if len(blk) < 4:
-        return True
-    _hf_freq, hf_amp, _lf_freq, lf_amp = decode_jc1_block(blk)
-    return hf_amp == 0 and (lf_amp & 0xFF) <= JC1_LF_AMP_ZERO
 
 
 def jc1_hf_amp16(hf_amp: int) -> float:
@@ -113,8 +105,11 @@ def decode_jc2(rumble5: bytes) -> tuple[int, int]:
     return (hf, lf)
 
 
+_NEUTRAL_JC2 = encode_jc2(0.0, 0.0)
+
+
 def neutral_jc2() -> bytes:
-    return encode_jc2(0.0, 0.0)
+    return _NEUTRAL_JC2
 
 
 def jc1_block_to_jc2(blk: bytes) -> Optional[bytes]:
@@ -174,6 +169,7 @@ class HdRumbleSender:
         self._last_sent = b""
         self._last_time = 0.0
         self._lock = threading.Lock()
+        self._cond = threading.Condition(self._lock)
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
         self._writer = _default_writer
@@ -199,6 +195,8 @@ class HdRumbleSender:
 
     def stop(self) -> None:
         self._stop.set()
+        with self._cond:
+            self._cond.notify_all()
         t = self._thread
         if t is not None:
             try:
@@ -208,22 +206,24 @@ class HdRumbleSender:
         self._thread = None
 
     def attach(self, client, loop: asyncio.AbstractEventLoop) -> None:
-        with self._lock:
+        with self._cond:
             changed = client is not self._client
             self._client = client
             self._evloop = loop
             if changed:
                 self._last_sent = b""
                 self._last_sent_3sub = None
+            self._cond.notify_all()
 
     def detach(self) -> None:
-        with self._lock:
+        with self._cond:
             self._client = None
             self._evloop = None
             self._pending_3sub = None
             self._active = b""
             self._active_is_silence = False
             self._silence_refresh_left = 0
+            self._cond.notify_all()
 
     def feed_block(self, blk: bytes) -> None:
         if not self.enabled or len(blk) < 4:
@@ -250,13 +250,12 @@ class HdRumbleSender:
         if not self.enabled or len(sub0) < 5 or len(sub1) < 5 or len(sub2) < 5:
             return
         s0, s1, s2 = bytes(sub0[:5]), bytes(sub1[:5]), bytes(sub2[:5])
-        neutral = neutral_jc2()
-        with self._lock:
+        with self._cond:
             if self._pending_3sub is not None:
                 self.dropped += 1
             self._pending_3sub = (s0, s1, s2)
-            if s2 == neutral:
-                self._active = neutral
+            if s2 == _NEUTRAL_JC2:
+                self._active = _NEUTRAL_JC2
                 self._active_is_silence = True
                 self._hold_until = time.monotonic() + SILENCE_HOLD_S
                 self._silence_refresh_left = SILENCE_REFRESH_MAX
@@ -265,16 +264,22 @@ class HdRumbleSender:
                 self._active_is_silence = False
                 self._hold_until = time.monotonic() + max(0.05, float(hold_s))
                 self._silence_refresh_left = 0
+            self._cond.notify_all()
         self.start()
 
-    def silence(self) -> None:
-        if not self._last_sent or self._last_sent == neutral_jc2():
-            return
-        n = neutral_jc2()
-        with self._lock:
-            self._pending_3sub = (n, n, n)
+    def silence(self, wait: bool = False) -> None:
+        with self._cond:
+            if not self._last_sent or self._last_sent == _NEUTRAL_JC2:
+                return
+            self._pending_3sub = (_NEUTRAL_JC2, _NEUTRAL_JC2, _NEUTRAL_JC2)
+            self._active = _NEUTRAL_JC2
+            self._active_is_silence = True
+            self._hold_until = time.monotonic() + SILENCE_HOLD_S
+            self._silence_refresh_left = SILENCE_REFRESH_MAX
+            self._cond.notify_all()
         self.start()
-        time.sleep(MIN_INTERVAL_S * 3)
+        if wait:
+            time.sleep(MIN_INTERVAL_S * 3)
 
     def _emit_3sub(self, subs: tuple[bytes, bytes, bytes]) -> None:
         with self._lock:
@@ -286,57 +291,60 @@ class HdRumbleSender:
         self._writer(client, self._uuid, data, loop)
 
     def _worker(self) -> None:
-        neutral = neutral_jc2()
         while not self._stop.is_set():
             payload_3sub: Optional[tuple[bytes, bytes, bytes]] = None
-            with self._lock:
+            with self._cond:
                 now = time.monotonic()
+                wait_s: Optional[float] = None
                 if self._pending_3sub is not None:
-                    payload_3sub = self._pending_3sub
-                    self._pending_3sub = None
-                    is_refresh = False
+                    if self._pending_3sub == self._last_sent_3sub:
+                        self._pending_3sub = None
+                        continue
+                    elapsed = now - self._last_time
+                    if elapsed < MIN_INTERVAL_S:
+                        wait_s = MIN_INTERVAL_S - elapsed
+                    else:
+                        payload_3sub = self._pending_3sub
+                        self._pending_3sub = None
                 elif self._active and now < self._hold_until:
-                    is_refresh = True
-                    if now - self._last_time >= REFRESH_S:
+                    elapsed = now - self._last_time
+                    if elapsed >= REFRESH_S:
                         if (not self._active_is_silence) or self._silence_refresh_left > 0:
                             payload_3sub = (self._active, self._active, self._active)
                             if self._active_is_silence:
                                 self._silence_refresh_left -= 1
-                        elif self._active_is_silence and self._silence_refresh_left <= 0:
+                        else:
                             self._active = b""
                             self._active_is_silence = False
+                            continue
+                    else:
+                        wait_s = min(REFRESH_S - elapsed, self._hold_until - now)
                 elif self._active and now >= self._hold_until:
-                    is_refresh = False
                     if self._active_is_silence:
                         self._active = b""
                         self._active_is_silence = False
-                    else:
-                        self._active = b""
-                        payload_3sub = (neutral, neutral, neutral)
+                        continue
+                    self._active = b""
+                    payload_3sub = (_NEUTRAL_JC2, _NEUTRAL_JC2, _NEUTRAL_JC2)
                 else:
-                    is_refresh = False
+                    # Completely idle: sleep until woken by feed_subframes / silence / stop
+                    self._cond.wait()
+                    continue
 
-                if payload_3sub is not None:
-                    if not is_refresh and payload_3sub == self._last_sent_3sub:
-                        payload_3sub = None
-                    elif not is_refresh and (now - self._last_time) < MIN_INTERVAL_S:
-                        self._pending_3sub = payload_3sub
-                        payload_3sub = None
-
-            if payload_3sub is None:
-                time.sleep(0.002)
-                continue
+                if payload_3sub is None:
+                    self._cond.wait(timeout=max(0.001, wait_s or 0.001))
+                    continue
 
             try:
                 self._emit_3sub(payload_3sub)
-                with self._lock:
+                with self._cond:
                     self._last_sent_3sub = payload_3sub
                     self._last_sent = payload_3sub[2]
                     self._last_time = time.monotonic()
                 self.sent += 1
             except Exception:
                 self.errors += 1
-                time.sleep(0.02)
+                self._stop.wait(0.02)
 
 
 _SENDERS: dict[str, HdRumbleSender] = {}
@@ -369,7 +377,7 @@ def stop_all_senders() -> None:
         senders = list(_SENDERS.values())
     for s in senders:
         try:
-            s.silence()
+            s.silence(wait=True)
         except Exception:
             pass
         s.stop()

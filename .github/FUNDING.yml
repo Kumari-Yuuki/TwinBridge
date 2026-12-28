@@ -1,0 +1,7 @@
+# GitHub Repository Sponsor Button Configuration
+# Settings -> General -> Features -> Sponsorships
+
+ko_fi: kumariyuuki
+
+custom:
+  - "https://github.com/Kumari-Yuuki/TwinBridge#sponsor"

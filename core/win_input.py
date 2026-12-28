@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ctypes
 import sys
+import threading
 
 _IS_WIN = sys.platform == "win32"
 
@@ -79,38 +80,24 @@ class WinInputInjector:
 
     def __init__(self, enabled: bool = True) -> None:
         self.enabled = bool(enabled) and _IS_WIN
+        self._lock = threading.Lock()
         self._res_x = 0.0
         self._res_y = 0.0
         self._wheel_acc = 0.0
         self._mouse_down = {"left": False, "right": False, "middle": False}
 
     def reset(self) -> None:
-        self._res_x = 0.0
-        self._res_y = 0.0
-        self._wheel_acc = 0.0
-        for btn in ("left", "right", "middle"):
-            if self._mouse_down[btn]:
-                self.set_mouse_button(btn, False)
+        with self._lock:
+            self._res_x = 0.0
+            self._res_y = 0.0
+            self._wheel_acc = 0.0
+            to_release = [btn for btn in ("left", "right", "middle") if self._mouse_down[btn]]
+            for btn in to_release:
+                self._mouse_down[btn] = False
+        for btn in to_release:
+            self._emit_mouse_button(btn, False)
 
-    def move_mouse_rel(self, dx_float: float, dy_float: float) -> tuple[int, int]:
-        self._res_x += float(dx_float)
-        self._res_y += float(dy_float)
-        ix = int(self._res_x)
-        iy = int(self._res_y)
-        self._res_x -= ix
-        self._res_y -= iy
-        if (ix != 0 or iy != 0) and self.enabled:
-            inp = INPUT()
-            inp.type = _INPUT_MOUSE
-            inp.mi = MOUSEINPUT(dx=ix, dy=iy, mouseData=0, dwFlags=_MOUSEEVENTF_MOVE, time=0, dwExtraInfo=0)
-            _SendInput(1, ctypes.byref(inp), ctypes.sizeof(INPUT))
-        return ix, iy
-
-    def set_mouse_button(self, btn: str, pressed: bool) -> None:
-        pressed = bool(pressed)
-        if self._mouse_down.get(btn, False) == pressed:
-            return
-        self._mouse_down[btn] = pressed
+    def _emit_mouse_button(self, btn: str, pressed: bool) -> None:
         if not self.enabled:
             return
         flag_map = {
@@ -128,12 +115,36 @@ class WinInputInjector:
             inp.mi = MOUSEINPUT(dx=0, dy=0, mouseData=0, dwFlags=flag, time=0, dwExtraInfo=0)
             _SendInput(1, ctypes.byref(inp), ctypes.sizeof(INPUT))
 
+    def move_mouse_rel(self, dx_float: float, dy_float: float) -> tuple[int, int]:
+        with self._lock:
+            self._res_x += float(dx_float)
+            self._res_y += float(dy_float)
+            ix = int(self._res_x)
+            iy = int(self._res_y)
+            self._res_x -= ix
+            self._res_y -= iy
+        if (ix != 0 or iy != 0) and self.enabled:
+            inp = INPUT()
+            inp.type = _INPUT_MOUSE
+            inp.mi = MOUSEINPUT(dx=ix, dy=iy, mouseData=0, dwFlags=_MOUSEEVENTF_MOVE, time=0, dwExtraInfo=0)
+            _SendInput(1, ctypes.byref(inp), ctypes.sizeof(INPUT))
+        return ix, iy
+
+    def set_mouse_button(self, btn: str, pressed: bool) -> None:
+        pressed = bool(pressed)
+        with self._lock:
+            if self._mouse_down.get(btn, False) == pressed:
+                return
+            self._mouse_down[btn] = pressed
+        self._emit_mouse_button(btn, pressed)
+
     def scroll_wheel(self, notch_delta: float) -> int:
-        self._wheel_acc += float(notch_delta) * _WHEEL_DELTA
-        ticks = int(self._wheel_acc)
-        if abs(ticks) < 12:
-            return 0
-        self._wheel_acc -= ticks
+        with self._lock:
+            self._wheel_acc += float(notch_delta) * _WHEEL_DELTA
+            ticks = int(self._wheel_acc)
+            if abs(ticks) < 12:
+                return 0
+            self._wheel_acc -= ticks
         if self.enabled:
             inp = INPUT()
             inp.type = _INPUT_MOUSE

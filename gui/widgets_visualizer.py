@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import math
 from collections import deque
 from typing import Optional
 
 from PyQt6.QtCore import QPointF, QRectF, Qt
-from PyQt6.QtGui import QBrush, QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen, QRadialGradient
+from PyQt6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
 from PyQt6.QtWidgets import QWidget
 
 from core.bridge_service import BridgeSnapshot
@@ -61,6 +60,10 @@ class ControllerDiagramWidget(QWidget):
         self._snap: Optional[BridgeSnapshot] = None
         self._xbox_nintendo_layout = False
         self._tokens: ThemeTokens = get_theme_tokens()
+        self._font_title = QFont("Microsoft YaHei UI", 9, QFont.Weight.Bold)
+        self._font_btn = QFont("Microsoft YaHei UI", 8, QFont.Weight.Bold)
+        self._font_btn_sm = QFont("Microsoft YaHei UI", 7, QFont.Weight.Bold)
+        self._font_summary = QFont("Microsoft YaHei UI", 9, QFont.Weight.DemiBold)
 
     def apply_tokens(self, tokens: ThemeTokens) -> None:
         self._tokens = tokens
@@ -98,19 +101,14 @@ class ControllerDiagramWidget(QWidget):
         if circle:
             p.drawEllipse(rect)
         else:
-            p.drawRoundedRect(rect, 6.0 if t.is_glass else 5.0, 6.0 if t.is_glass else 5.0)
+            p.drawRoundedRect(rect, 6.0 if t.is_glass else 2.0, 6.0 if t.is_glass else 2.0)
 
         p.setPen(txt_col)
-        font = p.font()
-        font.setPointSize(8 if not sub_label else 7)
-        font.setBold(True)
-        p.setFont(font)
+        p.setFont(self._font_btn_sm if sub_label else self._font_btn)
         if sub_label:
             top_r = QRectF(rect.x(), rect.y() + 1, rect.width(), rect.height() * 0.56)
             bot_r = QRectF(rect.x(), rect.y() + rect.height() * 0.52, rect.width(), rect.height() * 0.44)
             p.drawText(top_r, Qt.AlignmentFlag.AlignCenter, label)
-            font.setPointSize(7)
-            p.setFont(font)
             p.setPen(QColor("#FFFFFF") if active else QColor(t.accent_text))
             p.drawText(bot_r, Qt.AlignmentFlag.AlignCenter, sub_label)
         else:
@@ -125,7 +123,7 @@ class ControllerDiagramWidget(QWidget):
         if not t.is_glass:
             p.setBrush(_parse_color(t.bg_inset))
             p.setPen(QPen(_parse_color(t.card_border), 1.0))
-            p.drawRoundedRect(QRectF(1, 1, w - 2, h - 2), 10, 10)
+            p.drawRect(QRectF(1, 1, w - 2, h - 2))
 
         snap = self._snap
         bl = snap.left.buttons if snap else 0
@@ -153,8 +151,7 @@ class ControllerDiagramWidget(QWidget):
         ):
             # Dedicated header band cleanly above shoulder pills (y=8..28)
             p.setPen(side_color if conn else QColor(t.text_tertiary))
-            f = QFont("Microsoft YaHei UI", 9, QFont.Weight.Bold)
-            p.setFont(f)
+            p.setFont(self._font_title)
             p.drawText(QRectF(side_x, 8, half_w, 20), Qt.AlignmentFlag.AlignCenter, title)
 
             shell = QRectF(side_x, shell_top, half_w, shell_h)
@@ -239,7 +236,7 @@ class ControllerDiagramWidget(QWidget):
             mid_rect = QRectF(cx - 56, shell_top + 96, 112, 48)
             p.setBrush(_parse_color(t.bg_group))
             p.setPen(QPen(blue, 1.2))
-            p.drawRoundedRect(mid_rect, 8, 8)
+            p.drawRoundedRect(mid_rect, 8 if t.is_glass else 2, 8 if t.is_glass else 2)
             p.setPen(QColor(t.accent_text))
             p.drawText(
                 mid_rect,
@@ -255,9 +252,9 @@ class ControllerDiagramWidget(QWidget):
         else:
             p.setBrush(_parse_color(t.bg_group))
             p.setPen(QPen(_parse_color(t.card_border), 1.0))
-            p.drawRoundedRect(bar_rect, 6, 6)
+            p.drawRoundedRect(bar_rect, 2, 2)
         p.setPen(QColor(t.text_primary))
-        p.setFont(QFont("Microsoft YaHei UI", 9, QFont.Weight.DemiBold))
+        p.setFont(self._font_summary)
         p.drawText(bar_rect, Qt.AlignmentFlag.AlignCenter, f"当前按下: {format_pressed_buttons(bl, br)}")
         p.end()
 
@@ -277,6 +274,8 @@ class StickScopeWidget(QWidget):
             "L": deque(maxlen=18),
             "R": deque(maxlen=18),
         }
+        self._font_title = QFont("Microsoft YaHei UI", 9, QFont.Weight.Bold)
+        self._font_mono = QFont("Cascadia Mono", 8)
 
     def apply_tokens(self, tokens: ThemeTokens) -> None:
         self._tokens = tokens
@@ -301,7 +300,7 @@ class StickScopeWidget(QWidget):
         if not t.is_glass:
             p.setBrush(_parse_color(t.bg_inset))
             p.setPen(QPen(_parse_color(t.card_border), 1.0))
-            p.drawRoundedRect(QRectF(1, 1, w - 2, h - 2), 10, 10)
+            p.drawRect(QRectF(1, 1, w - 2, h - 2))
 
         snap = self._snap
         radius = min((w / 4.0) - 24.0, (h - 54.0) / 2.0)
@@ -317,7 +316,7 @@ class StickScopeWidget(QWidget):
         for key, title, cx, accent, st in configs:
             cy = (h - 14.0) / 2.0 + 4.0
             p.setPen(accent)
-            p.setFont(QFont("Microsoft YaHei UI", 9, QFont.Weight.Bold))
+            p.setFont(self._font_title)
             p.drawText(QRectF(cx - 110, 6, 220, 20), Qt.AlignmentFlag.AlignCenter, title)
 
             p.setBrush(_parse_color(t.bg_group))
@@ -365,7 +364,7 @@ class StickScopeWidget(QWidget):
                 info = "Raw: (2048,2048) -> Out: (+0.00,+0.00)"
 
             p.setPen(QColor(t.text_secondary))
-            p.setFont(QFont("Cascadia Mono", 8))
+            p.setFont(self._font_mono)
             p.drawText(QRectF(cx - 145, h - 24, 290, 18), Qt.AlignmentFlag.AlignCenter, info)
 
         p.end()
@@ -382,6 +381,9 @@ class ImuVisualizerWidget(QWidget):
         self._hist_gx: deque[float] = deque([0.0] * 110, maxlen=110)
         self._hist_gy: deque[float] = deque([0.0] * 110, maxlen=110)
         self._hist_gz: deque[float] = deque([0.0] * 110, maxlen=110)
+        self._font_title = QFont("Microsoft YaHei UI", 9, QFont.Weight.Bold)
+        self._font_label = QFont("Microsoft YaHei UI", 8)
+        self._font_mono = QFont("Cascadia Mono", 8)
 
     def apply_tokens(self, tokens: ThemeTokens) -> None:
         self._tokens = tokens
@@ -410,13 +412,13 @@ class ImuVisualizerWidget(QWidget):
     ) -> None:
         t = self._tokens
         p.setPen(QColor(t.text_secondary))
-        p.setFont(QFont("Microsoft YaHei UI", 8))
+        p.setFont(self._font_label)
         p.drawText(QRectF(rect.x(), rect.y(), 36, rect.height()), Qt.AlignmentFlag.AlignVCenter, label)
 
         bar = QRectF(rect.x() + 40, rect.y() + 4, rect.width() - 108, rect.height() - 8)
         p.setBrush(_parse_color(t.bg_group))
         p.setPen(QPen(_parse_color(t.separator), 1.0))
-        p.drawRoundedRect(bar, 5 if t.is_glass else 3, 5 if t.is_glass else 3)
+        p.drawRoundedRect(bar, 5 if t.is_glass else 0, 5 if t.is_glass else 0)
 
         mid_x = bar.center().x()
         frac = max(-1.0, min(1.0, val / max(1e-6, max_abs)))
@@ -425,12 +427,12 @@ class ImuVisualizerWidget(QWidget):
             fill_r = QRectF(mid_x if frac >= 0 else mid_x - span, bar.y() + 1, span, bar.height() - 2)
             p.setBrush(color)
             p.setPen(Qt.PenStyle.NoPen)
-            p.drawRoundedRect(fill_r, 4 if t.is_glass else 2, 4 if t.is_glass else 2)
+            p.drawRoundedRect(fill_r, 4 if t.is_glass else 0, 4 if t.is_glass else 0)
 
         p.setPen(QColor(t.text_tertiary))
         p.drawLine(QPointF(mid_x, bar.top()), QPointF(mid_x, bar.bottom()))
         p.setPen(QColor(t.text_primary))
-        p.setFont(QFont("Cascadia Mono", 8))
+        p.setFont(self._font_mono)
         p.drawText(
             QRectF(bar.right() + 6, rect.y(), 62, rect.height()),
             Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
@@ -445,7 +447,7 @@ class ImuVisualizerWidget(QWidget):
         if not t.is_glass:
             p.setBrush(_parse_color(t.bg_inset))
             p.setPen(QPen(_parse_color(t.card_border), 1.0))
-            p.drawRoundedRect(QRectF(1, 1, w - 2, h - 2), 10, 10)
+            p.drawRect(QRectF(1, 1, w - 2, h - 2))
 
         snap = self._snap
         col_w = w * 0.29
@@ -457,7 +459,7 @@ class ImuVisualizerWidget(QWidget):
         )):
             x0 = 14.0 + idx * (col_w + 12.0)
             p.setPen(color)
-            p.setFont(QFont("Microsoft YaHei UI", 9, QFont.Weight.Bold))
+            p.setFont(self._font_title)
             p.drawText(QRectF(x0, 8, col_w, 18), Qt.AlignmentFlag.AlignLeft, title)
             imu = st.imu_raw if st else (0, 0, 4096, 0, 0, 0)
             axes = (
@@ -477,12 +479,12 @@ class ImuVisualizerWidget(QWidget):
         chart_rect = QRectF(chart_x, 32, chart_w, h - 62)
 
         p.setPen(QColor(t.text_primary))
-        p.setFont(QFont("Microsoft YaHei UI", 9, QFont.Weight.Bold))
+        p.setFont(self._font_title)
         p.drawText(QRectF(chart_x, 8, chart_w, 18), Qt.AlignmentFlag.AlignLeft, "实时角速度波形 (Gx / Gy / Gz)")
 
         p.setBrush(_parse_color(t.bg_group))
         p.setPen(QPen(_parse_color(t.separator), 1.0))
-        p.drawRoundedRect(chart_rect, 8 if t.is_glass else 6, 8 if t.is_glass else 6)
+        p.drawRoundedRect(chart_rect, 8 if t.is_glass else 0, 8 if t.is_glass else 0)
 
         mid_y = chart_rect.center().y()
         p.setPen(QPen(_parse_color(t.separator), 1.0, Qt.PenStyle.DashLine))
@@ -512,7 +514,7 @@ class ImuVisualizerWidget(QWidget):
         bias = snap.live_gyro_bias if snap else (0.0, 0.0, 0.0)
         gmode = snap.live_gyro_mode if snap else "off"
         p.setPen(QColor(t.text_secondary))
-        p.setFont(QFont("Cascadia Mono", 8))
+        p.setFont(self._font_mono)
         p.drawText(
             QRectF(chart_x, h - 24, chart_w, 18),
             Qt.AlignmentFlag.AlignLeft,

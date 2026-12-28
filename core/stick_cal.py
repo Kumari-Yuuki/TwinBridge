@@ -65,19 +65,6 @@ class ViiperStickCalibrator:
         return remap(x), remap(y)
 
 
-def normalize_xbox_axis(raw: int, center: float, span: float, deadzone: float) -> float:
-    """Normalize a 12-bit stick reading into [-1.0, +1.0] for Xbox 360 mode."""
-    val = (raw - center) / span
-    if val > 1.0:
-        val = 1.0
-    elif val < -1.0:
-        val = -1.0
-    if abs(val) < deadzone:
-        return 0.0
-    sign = 1.0 if val > 0 else -1.0
-    return sign * (abs(val) - deadzone) / (1.0 - deadzone)
-
-
 def normalize_xbox_stick_2d(
     raw_x: int,
     raw_y: int,

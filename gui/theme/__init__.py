@@ -10,6 +10,7 @@ from .backdrop import (
     paint_grouped_card,
     paint_soft_shadow,
     sync_windows_backdrop,
+    sync_windows_menu_backdrop,
     sync_windows_titlebar,
 )
 from .icons import (
@@ -17,6 +18,7 @@ from .icons import (
     _rounded_shell_path,
     build_app_icon,
     draw_controller_icon_pixmap,
+    make_menu_icon,
     make_nav_icon,
     save_app_ico,
 )
@@ -50,6 +52,7 @@ from .widgets import (
     SteamSettingRow,
     SteamSlider,
     SteamToggle,
+    ThemedTrayMenu,
     _AnimatedCheckBadge,
     _MiniWindowThumb,
     _SegmentedTrack,
@@ -74,6 +77,7 @@ __all__ = [
     "get_theme_stylesheet",
     "_MARGINS",
     "sync_windows_backdrop",
+    "sync_windows_menu_backdrop",
     "sync_windows_titlebar",
     "enable_windows_dark_titlebar",
     "paint_soft_shadow",
@@ -82,6 +86,7 @@ __all__ = [
     "composite_over_desktop_backdrop",
     "_ICON_CACHE",
     "make_nav_icon",
+    "make_menu_icon",
     "_rounded_shell_path",
     "draw_controller_icon_pixmap",
     "build_app_icon",
@@ -95,6 +100,7 @@ __all__ = [
     "_SegmentedTrack",
     "SteamSegmented",
     "SteamSettingRow",
+    "ThemedTrayMenu",
     "_AnimatedCheckBadge",
     "AppearancePreviewCard",
     "_MiniWindowThumb",

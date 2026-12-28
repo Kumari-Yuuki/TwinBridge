@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Callable, Iterable, Optional
 
-from PyQt6.QtCore import QEasingCurve, QPointF, QRectF, QSize, Qt, QVariantAnimation, pyqtSignal
+from PyQt6.QtCore import QEasingCurve, QPointF, QRectF, Qt, QVariantAnimation, pyqtSignal
 from PyQt6.QtGui import QBrush, QColor, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
 from PyQt6.QtWidgets import (
     QButtonGroup,
@@ -12,18 +12,18 @@ from PyQt6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
+    QMenu,
     QPushButton,
     QSlider,
     QVBoxLayout,
     QWidget,
 )
 
-from .backdrop import paint_floating_glass_panel, paint_grouped_card, paint_soft_shadow
+from .backdrop import paint_floating_glass_panel, paint_grouped_card, sync_windows_menu_backdrop
 from .tokens import (
     ThemeTokens,
     _lerp_color,
     _parse_color,
-    detect_windows_transparency_enabled,
     get_theme_tokens,
 )
 
@@ -168,7 +168,7 @@ class FloatingSidebarFrame(QFrame):
         if geo.height() <= 0:
             return
         ty, th = float(geo.y()), float(geo.height())
-        if not animate or not self.isVisible() or not self._tokens.is_glass or self._pill_h <= 0.0:
+        if not animate or not self.isVisible() or self._pill_h <= 0.0:
             self._pill_anim.stop()
             self._pill_y, self._pill_h = ty, th
             self._pill_target_y, self._pill_target_h = ty, th
@@ -184,8 +184,13 @@ class FloatingSidebarFrame(QFrame):
     def sync_pill_geometry(self) -> None:
         if self._active_btn is not None and self._active_btn.geometry().height() > 0:
             geo = self._active_btn.geometry()
-            self._pill_y, self._pill_h = float(geo.y()), float(geo.height())
-            self._pill_target_y, self._pill_target_h = self._pill_y, self._pill_h
+            ny, nh = float(geo.y()), float(geo.height())
+            changed = abs(ny - self._pill_y) >= 0.5 or abs(nh - self._pill_h) >= 0.5
+            self._pill_anim.stop()
+            self._pill_y, self._pill_h = ny, nh
+            self._pill_target_y, self._pill_target_h = ny, nh
+            if changed:
+                self.update()
 
     def apply_tokens(self, tokens: ThemeTokens) -> None:
         self._tokens = tokens
@@ -212,7 +217,7 @@ class FloatingSidebarFrame(QFrame):
         pm.setDevicePixelRatio(dpr)
         pm.fill(Qt.GlobalColor.transparent)
         p = QPainter(pm)
-        inset = QRectF(0, 0, w, h).adjusted(12.0, 12.0, -4.0, -12.0)
+        inset = QRectF(0, 0, w, h).adjusted(12.0, 12.0, -12.0, -16.0)
         paint_floating_glass_panel(p, inset, t, radius=20.0)
         p.end()
         self._panel_cache = pm
@@ -222,6 +227,21 @@ class FloatingSidebarFrame(QFrame):
     def paintEvent(self, ev) -> None:
         if not self._tokens.is_glass:
             super().paintEvent(ev)
+            if self._active_btn is not None and self._pill_h > 0.0:
+                p = QPainter(self)
+                p.setPen(Qt.PenStyle.NoPen)
+                bar_w = max(1.0, float(self.width()) - 1.0)
+                bar_r = QRectF(0.0, self._pill_y, bar_w, self._pill_h)
+                grad = QLinearGradient(bar_r.left(), bar_r.top(), bar_r.right(), bar_r.top())
+                if self._tokens.is_dark:
+                    grad.setColorAt(0.0, QColor(26, 159, 255, 72))
+                    grad.setColorAt(1.0, QColor(26, 159, 255, 20))
+                else:
+                    grad.setColorAt(0.0, QColor(2, 132, 199, 46))
+                    grad.setColorAt(1.0, QColor(2, 132, 199, 15))
+                p.fillRect(bar_r, QBrush(grad))
+                p.fillRect(QRectF(0.0, self._pill_y, 3.0, self._pill_h), QColor(self._tokens.accent))
+                p.end()
             return
         p = QPainter(self)
         p.drawPixmap(0, 0, self._ensure_panel_cache())
@@ -512,7 +532,8 @@ class _SegmentedTrack(QFrame):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        outer_r = 9.0 if t.is_glass else 8.0
+        outer_r = 9.0 if t.is_glass else 2.0
+        thumb_r = 6.0 if t.is_glass else 1.0
         p.setBrush(_parse_color(t.seg_track))
         p.setPen(Qt.PenStyle.NoPen if t.is_glass else QPen(_parse_color(t.card_border), 1.0))
         p.drawRoundedRect(r, outer_r, outer_r)
@@ -526,7 +547,7 @@ class _SegmentedTrack(QFrame):
             p.setBrush(_parse_color(t.seg_active_bg))
             bd = _parse_color(t.seg_active_border)
             p.setPen(QPen(bd, 1.0) if bd.alpha() > 0 else Qt.PenStyle.NoPen)
-            p.drawRoundedRect(tr, 6.0, 6.0)
+            p.drawRoundedRect(tr, thumb_r, thumb_r)
         p.end()
 
 
@@ -658,7 +679,6 @@ class SteamSettingRow(QWidget):
         self.setObjectName("SettingRow")
         self._tokens = get_theme_tokens()
         self._is_last = False
-        self._has_sub = bool(subtitle)
         lay = QHBoxLayout(self)
         lay.setContentsMargins(14, 10, 14, 10)
         lay.setSpacing(14)
@@ -832,6 +852,7 @@ class AppearancePreviewCard(QFrame):
 
     def apply_tokens(self, tokens: ThemeTokens) -> None:
         self._tokens = tokens
+        self._thumb.apply_tokens(tokens)
         self._check_badge.update()
         self.update()
 
@@ -839,7 +860,7 @@ class AppearancePreviewCard(QFrame):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         r = QRectF(self.rect()).adjusted(1.0, 1.0, -1.0, -1.0)
-        radius = 12.0 if self._tokens.is_glass else 10.0
+        radius = 12.0 if self._tokens.is_glass else 2.0
 
         base = _parse_color(self._tokens.bg_inset)
         accent = QColor(self._tokens.accent)
@@ -866,7 +887,12 @@ class _MiniWindowThumb(QWidget):
     def __init__(self, kind: str) -> None:
         super().__init__()
         self._kind = kind
+        self._tokens = get_theme_tokens()
         self.setFixedHeight(78)
+
+    def apply_tokens(self, tokens: ThemeTokens) -> None:
+        self._tokens = tokens
+        self.update()
 
     def _draw_mini_ui(self, p: QPainter, rect: QRectF, is_glass: bool, is_dark: bool) -> None:
         if is_glass:
@@ -905,30 +931,32 @@ class _MiniWindowThumb(QWidget):
             p.setPen(Qt.PenStyle.NoPen)
             p.drawEllipse(QPointF(rect.right() - 14, rect.y() + 25), 4, 4)
         else:
+            hdr_col = QColor("#101720") if is_dark else QColor("#CBD5E1")
             hdr = QRectF(rect.x(), rect.y(), rect.width(), 17)
-            p.fillRect(hdr, QColor("#101720"))
-            p.fillRect(QRectF(rect.x(), hdr.bottom(), rect.width() * 0.30, rect.height() - 17), QColor("#171E28"))
-            p.setPen(QPen(QColor("#2A4158"), 0.8))
+            p.fillRect(hdr, hdr_col)
+            p.fillRect(QRectF(rect.x(), hdr.bottom(), rect.width() * 0.30, rect.height() - 17), sb)
+            p.setPen(QPen(line, 0.8))
             p.drawLine(QPointF(rect.x(), hdr.bottom()), QPointF(rect.right(), hdr.bottom()))
             p.drawLine(QPointF(rect.x() + rect.width() * 0.30, hdr.bottom()), QPointF(rect.x() + rect.width() * 0.30, rect.bottom()))
-            p.setBrush(QColor("#1A9FFF"))
+            p.setBrush(accent)
             p.setPen(Qt.PenStyle.NoPen)
-            p.drawRoundedRect(QRectF(rect.x() + 6, 6, 26, 5), 2, 2)
-            p.drawRoundedRect(QRectF(rect.x() + 6, 24, rect.width() * 0.30 - 12, 9), 2, 2)
+            p.drawRect(QRectF(rect.x() + 6, 6, 26, 5))
+            p.fillRect(QRectF(rect.x(), 24, rect.width() * 0.30, 9), accent)
             rx = rect.x() + rect.width() * 0.30 + 9
             rw = rect.right() - rx - 8
-            p.setBrush(QColor("#1E252F"))
-            p.setPen(QPen(QColor("#1A9FFF"), 1.2))
-            p.drawRoundedRect(QRectF(rx, 24, rw, 22), 3, 3)
-            p.setPen(QPen(QColor("#2B3544"), 0.9))
-            p.drawRoundedRect(QRectF(rx, 51, rw, 19), 3, 3)
+            p.setBrush(card)
+            p.setPen(QPen(accent, 1.2))
+            p.drawRect(QRectF(rx, 24, rw, 22))
+            p.setPen(QPen(line, 0.9))
+            p.drawRect(QRectF(rx, 51, rw, 19))
 
     def paintEvent(self, _ev) -> None:
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         r = QRectF(self.rect())
+        thumb_r = 8.0 if self._tokens.is_glass else 2.0
         clip = QPainterPath()
-        clip.addRoundedRect(r, 8.0, 8.0)
+        clip.addRoundedRect(r, thumb_r, thumb_r)
         p.setClipPath(clip)
 
         if self._kind == "style_glass":
@@ -952,5 +980,124 @@ class _MiniWindowThumb(QWidget):
         p.setClipping(False)
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.setPen(QPen(QColor(128, 128, 128, 55), 1.0))
-        p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), 8.0, 8.0)
+        p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), thumb_r, thumb_r)
         p.end()
+
+
+class ThemedTrayMenu(QMenu):
+    """Dual-style taskbar tray menu with Win11 DWM Acrylic/Mica or sharp Steam corners."""
+
+    def __init__(self, tokens: Optional[ThemeTokens] = None, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self.setObjectName("TrayMenu")
+        # Omit FramelessWindowHint so Qt6 does not set WS_EX_LAYERED, keeping Win11 DWM Acrylic active
+        self.setWindowFlags(Qt.WindowType.Popup | Qt.WindowType.NoDropShadowWindowHint)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self._tokens: ThemeTokens = tokens or get_theme_tokens()
+        self._dwm_active = False
+        self._dwm_rounded = False
+
+    def sync_backdrop(self) -> bool:
+        self._dwm_active, self._dwm_rounded = sync_windows_menu_backdrop(int(self.winId()), self._tokens)
+        return self._dwm_active
+
+    def apply_tokens(self, tokens: ThemeTokens) -> None:
+        self._tokens = tokens
+        if self.testAttribute(Qt.WidgetAttribute.WA_WState_Created):
+            self.sync_backdrop()
+        self.update()
+
+    def showEvent(self, ev) -> None:
+        super().showEvent(ev)
+        self.sync_backdrop()
+        self.update()
+
+    def paintEvent(self, ev) -> None:
+        t = self._tokens
+        rect = QRectF(self.rect())
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        if t.is_glass:
+            if self._dwm_active:
+                p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)
+                if not t.is_dark and t.glass_variant == "clear":
+                    body = QLinearGradient(rect.topLeft(), rect.bottomRight())
+                    body.setColorAt(0.0, QColor(255, 255, 255, 158))
+                    body.setColorAt(1.0, QColor(244, 248, 255, 126))
+                    p.fillRect(rect, QBrush(body))
+                elif not t.is_dark:
+                    p.fillRect(rect, QColor(252, 252, 254, 224))
+                elif t.glass_variant == "clear":
+                    body = QLinearGradient(rect.topLeft(), rect.bottomRight())
+                    body.setColorAt(0.0, QColor(44, 50, 66, 158))
+                    body.setColorAt(1.0, QColor(24, 28, 38, 128))
+                    p.fillRect(rect, QBrush(body))
+                else:
+                    p.fillRect(rect, QColor(30, 32, 40, 226))
+                p.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
+                sheen_h = min(42.0, rect.height() * 0.22)
+                sheen_a = (104 if not t.is_dark else 38) if t.glass_variant == "clear" else (58 if not t.is_dark else 20)
+                sheen = QLinearGradient(rect.left(), rect.top(), rect.left(), rect.top() + sheen_h)
+                sheen.setColorAt(0.0, QColor(255, 255, 255, sheen_a))
+                sheen.setColorAt(1.0, QColor(255, 255, 255, 0))
+                p.fillRect(QRectF(rect.left(), rect.top(), rect.width(), sheen_h), QBrush(sheen))
+            else:
+                # Opaque atmospheric Liquid Glass fallback (Win11 DWMWCP_ROUND clips corners cleanly with zero black artifacts)
+                p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)
+                body = QLinearGradient(rect.topLeft(), rect.bottomRight())
+                if not t.is_dark and t.glass_variant == "clear":
+                    body.setColorAt(0.0, QColor("#F6FAFF"))
+                    body.setColorAt(1.0, QColor("#E9F2FC"))
+                elif not t.is_dark:
+                    body.setColorAt(0.0, QColor("#F8F9FC"))
+                    body.setColorAt(1.0, QColor("#F0F2F7"))
+                elif t.glass_variant == "clear":
+                    body.setColorAt(0.0, QColor("#222838"))
+                    body.setColorAt(1.0, QColor("#161A26"))
+                else:
+                    body.setColorAt(0.0, QColor("#1E2028"))
+                    body.setColorAt(1.0, QColor("#181A22"))
+                p.fillRect(rect, QBrush(body))
+                p.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
+                w, h = rect.width(), rect.height()
+                if not t.is_dark and t.glass_variant == "clear":
+                    g1 = QRadialGradient(QPointF(w * 0.16, h * 0.14), max(w, h) * 0.65)
+                    g1.setColorAt(0.0, QColor(56, 189, 248, 34))
+                    g1.setColorAt(1.0, QColor(56, 189, 248, 0))
+                    p.fillRect(rect, QBrush(g1))
+                    g2 = QRadialGradient(QPointF(w * 0.88, h * 0.86), max(w, h) * 0.55)
+                    g2.setColorAt(0.0, QColor(129, 140, 248, 22))
+                    g2.setColorAt(1.0, QColor(129, 140, 248, 0))
+                    p.fillRect(rect, QBrush(g2))
+                    sheen_a = 140
+                elif not t.is_dark:
+                    sheen_a = 95
+                elif t.glass_variant == "clear":
+                    g1 = QRadialGradient(QPointF(w * 0.16, h * 0.14), max(w, h) * 0.65)
+                    g1.setColorAt(0.0, QColor(10, 132, 255, 40))
+                    g1.setColorAt(1.0, QColor(10, 132, 255, 0))
+                    p.fillRect(rect, QBrush(g1))
+                    sheen_a = 30
+                else:
+                    sheen_a = 18
+                sheen_h = min(42.0, h * 0.22)
+                sheen = QLinearGradient(rect.left(), rect.top(), rect.left(), rect.top() + sheen_h)
+                sheen.setColorAt(0.0, QColor(255, 255, 255, sheen_a))
+                sheen.setColorAt(1.0, QColor(255, 255, 255, 0))
+                p.fillRect(QRectF(rect.left(), rect.top(), w, sheen_h), QBrush(sheen))
+                if not self._dwm_rounded:
+                    rim_col = QColor(0, 0, 0, 26) if not t.is_dark else QColor(255, 255, 255, 34)
+                    p.setBrush(Qt.BrushStyle.NoBrush)
+                    p.setPen(QPen(rim_col, 1.0))
+                    p.drawRect(rect.adjusted(0.5, 0.5, -0.5, -0.5))
+        else:
+            p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)
+            bg = QColor("#1B222C") if t.is_dark else QColor("#FFFFFF")
+            p.fillRect(rect, bg)
+            p.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
+            bd = QColor("#323E4F") if t.is_dark else QColor("#C2CDDA")
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.setPen(QPen(bd, 1.0))
+            p.drawRect(rect.adjusted(0.5, 0.5, -0.5, -0.5))
+        p.end()
+        super().paintEvent(ev)

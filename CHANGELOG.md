@@ -4,6 +4,19 @@ All notable changes to **TwinBridge** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - 2026-12-28
+
+### Fixed
+- **Power Info battery & charging bug**: Fixed `decode_power_byte` treating `level` as `/9` instead of `/8` (causing full batteries to display `89%`) and ignoring `bit 0` external power state (`0x20`/`0x21` now accurately show `100%` with a `⚡` charging indicator in the header pill).
+- **Liquid Glass light-mode artifacts & sidebar shadow**: Eliminated unclipped square corner remnants on rounded translucent cards in Light mode and replaced the banded 3-step floating sidebar drop shadow with a smooth, cached 8-tile device-pixel-snapped Gaussian shadow (zero per-frame overhead and zero interior bleed).
+- **Steam Classic navigation & transition polish**: Added smooth gliding sidebar highlight and removed `QApplication.processEvents()` flicker during page switches, using an opaque ClearType-preserving crossfade overlay.
+
+### Added & Changed
+- **Dual-theme system tray menu (`ThemedTrayMenu`)**: Tracks active skin automatically — Windows 11 `DWMWCP_ROUND` Acrylic/Mica backdrop (with solid atmospheric fallback when OS transparency is disabled) for Liquid Glass, and crisp `0px` right-angled frame with active checkmarks for Steam Classic.
+- **Steam Classic right-angled redesign**: Aligned card, button, badge, and sidebar corners (`0px`/`2px`) with Steam desktop Settings geometry.
+- **Core & `.NET 10` performance optimizations**: Reduced hot-path allocations, improved thread safety, and updated `HmBridge` build & test coverage.
+- **Voluntary sponsorship integration**: Added `.github/FUNDING.yml`, activated Ko-fi (`https://ko-fi.com/kumariyuuki`) and privacy-stripped WeChat Pay / Alipay QR codes in bilingual READMEs, and added an in-app **SponsorDialog** under the Diagnostics → About TwinBridge card.
+
 ## [1.0.0] - 2026-12-25
 
 ### Added

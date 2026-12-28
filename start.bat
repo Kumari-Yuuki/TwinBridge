@@ -23,6 +23,7 @@ if not exist "%~dp0.venv\Scripts\python.exe" (
                 pause
                 exit /b 1
             )
+            set "VGAMEPAD_SKIP_VIGEMBUS_INSTALL=true"
             "%~dp0.venv\Scripts\python.exe" -m pip install -r "%~dp0requirements.txt"
             if errorlevel 1 (
                 echo [错误] 自动安装依赖失败，请检查网络连接。

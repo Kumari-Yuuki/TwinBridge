@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import atexit
 import ctypes
 import sys
 from pathlib import Path
@@ -22,11 +23,11 @@ from core.backend_xbox import EXTRA_BUTTON_CHOICES, GYRO_MODES, XboxBackend
 from core.config_store import BridgeConfig, load_config
 from core.env_config import env_str, load_dotenv
 from core.jc2_protocol import NyxiBleManager
-from core.stick_cal import ViiperStickCalibrator
 
 if sys.platform == "win32":
     try:
-        ctypes.windll.winmm.timeBeginPeriod(1)
+        if ctypes.windll.winmm.timeBeginPeriod(1) == 0:
+            atexit.register(ctypes.windll.winmm.timeEndPeriod, 1)
     except Exception:
         pass
 
@@ -158,7 +159,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--deadzone",
         type=float,
         default=None,
-        help="xbox 模式 2D 径向摇杆死区 (0.0~0.3, 默认 0.05)",
+        help="xbox 模式 2D 径向摇杆死区 (0.0~0.3, 默认 0.02)",
     )
     parser.add_argument(
         "--xbox-rumble-mode",
@@ -204,7 +205,6 @@ def _resolve_cli_defaults(args: argparse.Namespace) -> argparse.Namespace:
         env_mode = env_str("HYPERION_DEFAULT_MODE").lower()
         cfg = BridgeConfig(
             mode=env_mode if env_mode in ("joycon1", "xbox") else "joycon1",
-            deadzone=0.05,
         ).sanitized()
 
     if args.mode is None:

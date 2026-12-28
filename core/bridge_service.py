@@ -16,12 +16,11 @@ from .backend_joycon1 import JoyCon1Backend
 from .backend_xbox import XboxBackend
 from .config_store import BridgeConfig, load_config, save_config
 from .device_cleanup import cleanup_joycon1_devices, is_admin
-from .jc2_protocol import Ns2Bit, NyxiBleManager, ParsedSideFrame
+from .jc2_protocol import NyxiBleManager, ParsedSideFrame
 from .rumble_hd import (
     JC2_HF_FREQ,
     JC2_LF_FREQ,
     attach_client,
-    detach_client,
     encode_jc2,
     get_sender,
     neutral_jc2,
@@ -104,6 +103,9 @@ class BridgeService:
 
         self._lock = threading.RLock()
         self._swap_lock = threading.Lock()
+        self._log_io_lock = threading.Lock()
+        self._cfg_io_lock = threading.Lock()
+        self._log_dir_ready = False
         self._logs: deque[str] = deque(maxlen=200)
         self._log_seq: int = 0
 
@@ -142,15 +144,29 @@ class BridgeService:
         self._ble_thread: Optional[threading.Thread] = None
         self._worker_threads: list[threading.Thread] = []
 
+    def _track_worker(self, thread: threading.Thread) -> None:
+        self._worker_threads = [w for w in self._worker_threads if w.is_alive()]
+        self._worker_threads.append(thread)
+
+    def _persist_config_snapshot(self, cfg_snap: BridgeConfig) -> None:
+        if not self.save_changes:
+            return
+        with self._cfg_io_lock:
+            save_config(cfg_snap, self._config_file)
+
     def append_log(self, msg: str) -> None:
         ts = time.strftime("%H:%M:%S")
         line = f"[{ts}] {msg.strip()}"
         with self._lock:
             self._logs.append(line)
             self._log_seq += 1
-            if self.save_changes:
+            should_write = self.save_changes
+        if should_write:
+            with self._log_io_lock:
                 try:
-                    self._log_file.parent.mkdir(parents=True, exist_ok=True)
+                    if not self._log_dir_ready:
+                        self._log_file.parent.mkdir(parents=True, exist_ok=True)
+                        self._log_dir_ready = True
                     if self._log_file.exists() and self._log_file.stat().st_size > 262144:
                         self._log_file.write_text("", encoding="utf-8")
                     with open(self._log_file, "a", encoding="utf-8") as f:
@@ -183,7 +199,7 @@ class BridgeService:
             daemon=True,
             name="bridge-init-backend",
         )
-        self._worker_threads.append(t)
+        self._track_worker(t)
         t.start()
 
     def _run_ble_loop(self) -> None:
@@ -257,8 +273,8 @@ class BridgeService:
                 self._backend = None
                 self.config.mode = mode
                 self._current_mode = mode
-                if self.save_changes:
-                    save_config(self.config, self._config_file)
+                cfg_snap = copy.copy(self.config)
+            self._persist_config_snapshot(cfg_snap)
 
             if old_backend is not None:
                 self.append_log("正在卸载上一个虚拟手柄后端...")
@@ -330,22 +346,21 @@ class BridgeService:
             daemon=True,
             name=f"switch-mode-{new_mode}",
         )
-        self._worker_threads.append(t)
+        self._track_worker(t)
         t.start()
 
     def flush_config(self) -> None:
         if not self.save_changes:
             return
         with self._lock:
-            save_config(self.config, self._config_file)
+            cfg_snap = copy.copy(self.config)
+        self._persist_config_snapshot(cfg_snap)
 
     def apply_config(self, cfg: BridgeConfig, persist_now: bool = True) -> None:
         clean = cfg.sanitized()
         with self._lock:
             prev_mode = self._current_mode
             self.config = clean
-            if self.save_changes and persist_now:
-                save_config(clean, self._config_file)
 
             self._preview_viiper.phys_travel = clean.phys_travel
             self._preview_viiper.deadband = clean.stick_deadband
@@ -353,16 +368,19 @@ class BridgeService:
             self._preview_xbox.deadzone = float(clean.deadzone)
             self._preview_xbox.gamma = float(clean.response_curve)
 
-            if clean.sync_ble_rate != self._ble.sync_ble_rate:
-                self._ble.set_sync_ble_rate(clean.sync_ble_rate)
-
+            sync_changed = clean.sync_ble_rate != self._ble.sync_ble_rate
             backend = self._backend
-            if clean.mode != prev_mode:
-                self.switch_mode_async(clean.mode)
-                return
+            mode_changed = clean.mode != prev_mode
 
-            if backend is not None:
-                self._apply_live_params(backend, clean)
+        if self.save_changes and persist_now:
+            self._persist_config_snapshot(clean)
+        if sync_changed:
+            self._ble.set_sync_ble_rate(clean.sync_ble_rate)
+        if mode_changed:
+            self.switch_mode_async(clean.mode)
+            return
+        if backend is not None:
+            self._apply_live_params(backend, clean)
 
     def _apply_live_params(self, backend: JoyCon1Backend | XboxBackend, cfg: BridgeConfig) -> None:
         rumble_changed = backend.enable_rumble != cfg.enable_rumble
@@ -386,24 +404,26 @@ class BridgeService:
             backend.calibrator.phys_travel = max(200, int(cfg.phys_travel))
             backend.calibrator.deadband = max(0, int(cfg.stick_deadband))
         elif isinstance(backend, XboxBackend):
-            backend.nintendo_layout = cfg.nintendo_layout
-            backend.deadzone = cfg.deadzone
-            backend.calibrator.phys_travel = max(200.0, float(cfg.phys_travel))
-            backend.calibrator.deadzone = cfg.deadzone
-            backend.calibrator.gamma = cfg.response_curve
-            backend.rumble_synth.mode = cfg.xbox_rumble_mode
-            backend.gyro.mode = cfg.gyro_aim
-            backend.gyro.target = cfg.gyro_target
-            backend.gyro.sensitivity = cfg.gyro_sens
-            backend.gyro.anti_deadzone = cfg.gyro_anti_deadzone
-            backend.optical_mouse_active = cfg.optical_mouse
-            backend.optical_mouse_sens = cfg.optical_mouse_sens
-            backend.gl_map = cfg.gl_map
-            backend.gr_map = cfg.gr_map
-            backend.sr_turbo = cfg.sr_turbo
-            if not cfg.optical_mouse:
-                backend.win_input.reset()
-            backend._update_gamepad()
+            with backend._state_lock:
+                backend.nintendo_layout = cfg.nintendo_layout
+                backend.deadzone = cfg.deadzone
+                backend.calibrator.phys_travel = max(200.0, float(cfg.phys_travel))
+                backend.calibrator.deadzone = cfg.deadzone
+                backend.calibrator.gamma = cfg.response_curve
+                backend.rumble_synth.mode = cfg.xbox_rumble_mode
+                backend.gyro.mode = cfg.gyro_aim
+                backend.gyro.target = cfg.gyro_target
+                backend.gyro.sensitivity = cfg.gyro_sens
+                backend.gyro.anti_deadzone = cfg.gyro_anti_deadzone
+                backend.optical_mouse_active = cfg.optical_mouse
+                backend.optical_mouse_sens = cfg.optical_mouse_sens
+                backend.gl_map = cfg.gl_map
+                backend.gr_map = cfg.gr_map
+                backend.sr_turbo = cfg.sr_turbo
+                if not cfg.optical_mouse:
+                    backend.win_input.reset()
+                backend._update_gamepad()
+            backend._notify_turbo_event()
 
     def recalibrate(self) -> None:
         with self._lock:
@@ -484,7 +504,7 @@ class BridgeService:
                 self.switch_mode("joycon1", force=True)
 
         t = threading.Thread(target=_work, daemon=True, name="cleanup-devices")
-        self._worker_threads.append(t)
+        self._track_worker(t)
         t.start()
 
     def _handle_connect(self, side: str, client, loop: asyncio.AbstractEventLoop, addr: str) -> None:
@@ -509,9 +529,10 @@ class BridgeService:
         side = frame.side
         with self._lock:
             backend = self._backend
-            if backend is not None:
-                backend.on_frame(frame)
+        if backend is not None:
+            backend.on_frame(frame)
 
+        with self._lock:
             st = self._sides[side]
             st.connected = True
             st.connecting = False
@@ -541,6 +562,9 @@ class BridgeService:
                     max(0, min(4095, round(2048 + xb.stick_x * 2047))),
                     max(0, min(4095, round(2048 + xb.stick_y * 2047))),
                 )
+                # Keep persisted config aligned with hardware C / C+R chord toggles
+                self.config.gyro_aim = backend.gyro.mode
+                self.config.optical_mouse = backend.optical_mouse_active
             elif self._current_mode == "joycon1":
                 sx, sy = self._preview_viiper.calibrate_12bit(side, frame.raw_x, frame.raw_y)
                 st.cal_12bit = (sx, sy)
@@ -563,7 +587,7 @@ class BridgeService:
                 self._sides[side].address = f"SIMULATED-{side}"
         self._handle_frame(frame)
 
-    def get_snapshot(self, include_logs: bool = True) -> BridgeSnapshot:
+    def get_snapshot(self, include_logs: bool = True, since_log_seq: int = -1) -> BridgeSnapshot:
         with self._lock:
             for side in ("L", "R"):
                 st = self._sides[side]
@@ -591,10 +615,8 @@ class BridgeService:
                     self._backend.gyro.bias_gz,
                 )
                 live_mouse = self._backend.optical_mouse_active
-                # Keep persisted config aligned with hardware C / C+R chord toggles
-                self.config.gyro_aim = live_gyro
-                self.config.optical_mouse = live_mouse
 
+            need_logs = include_logs and (since_log_seq != self._log_seq)
             return BridgeSnapshot(
                 mode=self._current_mode,
                 backend_ready=self._backend_ready,
@@ -605,7 +627,7 @@ class BridgeService:
                 live_gyro_mode=live_gyro,
                 live_gyro_bias=live_bias,
                 live_optical_mouse=live_mouse,
-                logs=list(self._logs) if include_logs else [],
+                logs=list(self._logs) if need_logs else [],
                 log_seq=self._log_seq,
             )
 
@@ -633,6 +655,6 @@ class BridgeService:
             stop_all_senders()
         if self.save_changes:
             try:
-                save_config(self.config, self._config_file)
+                self._persist_config_snapshot(self.config)
             except Exception:
                 pass

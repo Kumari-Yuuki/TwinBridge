@@ -17,6 +17,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from PyQt6.QtCore import QRectF, Qt
+from PyQt6.QtGui import QImage, QPainter
 from PyQt6.QtWidgets import QApplication
 
 from core.backend_joycon1 import JoyCon1Backend
@@ -32,8 +34,16 @@ from core.jc2_protocol import (
     parse_report_07_left,
     parse_report_08_right,
 )
-from gui.main_window import MainWindow
-from gui.steam_theme import composite_over_desktop_backdrop
+from gui.main_window import ISSUES_URL, KOFI_URL, REPO_URL, SPONSOR_URL, MainWindow
+from gui.steam_theme import (
+    FloatingSidebarFrame,
+    ThemedTrayMenu,
+    build_theme_stylesheet,
+    composite_over_desktop_backdrop,
+    get_theme_tokens,
+    paint_grouped_card,
+    paint_soft_shadow,
+)
 
 
 def test_config_roundtrip() -> None:
@@ -86,6 +96,180 @@ def test_config_roundtrip() -> None:
         assert bad.deadzone == 0.30
         assert bad.gyro_sens == 8.0
     print("  PASS: config roundtrip")
+
+
+def test_liquid_glass_rounded_corners() -> None:
+    print("  Testing Liquid Glass rounded-card corners & floating sidebar shadow clearance...")
+    _ = QApplication.instance() or QApplication(sys.argv[:1])
+    for cmode, gvar in (
+        ("light", "clear"),
+        ("light", "tinted"),
+        ("dark", "clear"),
+        ("dark", "tinted"),
+    ):
+        tok = get_theme_tokens("liquid_glass", cmode, gvar)
+        img = QImage(320, 140, QImage.Format.Format_ARGB32)
+        img.fill(Qt.GlobalColor.transparent)
+        p = QPainter(img)
+        paint_grouped_card(p, QRectF(0, 0, 320, 140), tok, radius=14.0)
+        p.end()
+        for pt in (
+            (0, 0), (1, 1), (2, 2),
+            (319, 0), (318, 1),
+            (0, 139), (1, 138),
+            (319, 139), (318, 138),
+        ):
+            alpha = img.pixelColor(*pt).alpha()
+            assert alpha == 0, f"paint_grouped_card({cmode}, {gvar}) non-zero alpha={alpha} at {pt}"
+
+        sb = FloatingSidebarFrame(tok)
+        sb.resize(244, 500)
+        sb_img = sb._ensure_panel_cache().toImage()
+        iw, ih = sb_img.width(), sb_img.height()
+        for pt in (
+            (0, 0), (iw - 1, 0),
+            (0, ih - 1), (iw - 1, ih - 1),
+            (0, ih // 2), (iw - 1, ih // 2),
+            (iw // 2, 0), (iw // 2, ih - 1),
+        ):
+            alpha = sb_img.pixelColor(*pt).alpha()
+            assert alpha == 0, f"FloatingSidebarFrame({cmode}, {gvar}) non-zero alpha={alpha} at {pt}"
+
+    # Verify analytic Gaussian shadow has zero interior bleed, smooth monotonic ramps, and no tile seam
+    sh_img = QImage(244, 500, QImage.Format.Format_ARGB32)
+    sh_img.fill(Qt.GlobalColor.transparent)
+    sp = QPainter(sh_img)
+    paint_soft_shadow(sp, QRectF(12.0, 12.0, 220.0, 472.0), 20.0, 24)
+    sp.end()
+    assert sh_img.pixelColor(122, 248).alpha() == 0, "shadow bled into translucent panel interior"
+    left_ramp = [sh_img.pixelColor(x, 250).alpha() for x in range(0, 12)]
+    assert left_ramp[0] == 0 and left_ramp[-1] > 10, f"unexpected left shadow ramp: {left_ramp}"
+    assert all(a <= b for a, b in zip(left_ramp, left_ramp[1:])), f"non-monotonic left ramp: {left_ramp}"
+    assert max(b - a for a, b in zip(left_ramp, left_ramp[1:])) <= 5, f"banded left shadow step: {left_ramp}"
+    bot_ramp = [sh_img.pixelColor(122, y).alpha() for y in range(485, 500)]
+    assert bot_ramp[-1] == 0 and bot_ramp[0] > 10, f"unexpected bottom shadow ramp: {bot_ramp}"
+    assert all(a >= b for a, b in zip(bot_ramp, bot_ramp[1:])), f"non-monotonic bottom ramp: {bot_ramp}"
+    assert max(a - b for a, b in zip(bot_ramp, bot_ramp[1:])) <= 5, f"banded bottom shadow step: {bot_ramp}"
+    seam_col = [sh_img.pixelColor(9, y).alpha() for y in range(31, 38)]
+    assert max(abs(b - a) for a, b in zip(seam_col, seam_col[1:])) <= 2, f"visible corner/edge seam: {seam_col}"
+    print("  PASS: Liquid Glass rounded corners & sidebar shadow clearance")
+
+
+def test_steam_square_geometry() -> None:
+    print("  Testing Steam Classic right-angled geometry & Liquid Glass preservation...")
+    _ = QApplication.instance() or QApplication(sys.argv[:1])
+    for cmode in ("dark", "light"):
+        qss = build_theme_stylesheet(get_theme_tokens("steam", cmode, "clear"))
+        for sel in (
+            "QFrame#SteamCard, QFrame#SideStatusCard",
+            "QFrame#ModeCard",
+            "QWidget#SettingRow",
+            "QPushButton#NavItem",
+            "QPlainTextEdit#LogConsole",
+            "\nQMenu {",
+        ):
+            idx = qss.find(sel)
+            assert idx != -1, f"missing selector {sel} in steam/{cmode} QSS"
+            block = qss[idx : qss.find("}", idx)]
+            assert "border-radius: 0px;" in block, f"expected 0px radius for {sel} in steam/{cmode}: {block}"
+        for sel in (
+            'QPushButton[class="SteamPrimary"]',
+            'QPushButton[class="SteamSecondary"]',
+            "QComboBox {",
+        ):
+            idx = qss.find(sel)
+            assert idx != -1, f"missing selector {sel} in steam/{cmode} QSS"
+            block = qss[idx : qss.find("}", idx)]
+            assert "border-radius: 2px;" in block, f"expected 2px radius for {sel} in steam/{cmode}: {block}"
+        assert "border-left: 3px solid" in qss, f"missing left accent bar on active NavItem in steam/{cmode}"
+        assert "QPushButton#NavItem:checked:hover" in qss, f"missing checked:hover guard in steam/{cmode}"
+        tok = get_theme_tokens("steam", cmode, "clear")
+        sb = FloatingSidebarFrame(tok)
+        sb.setStyleSheet(qss)
+        sb.resize(215, 220)
+        from PyQt6.QtWidgets import QPushButton
+        btn = QPushButton("1. 概览与模式", sb)
+        btn.setObjectName("NavItem")
+        btn.setCheckable(True)
+        btn.setChecked(True)
+        btn.setGeometry(0, 40, 215, 36)
+        sb.set_active_button(btn, animate=False)
+        sb_img = QImage(215, 220, QImage.Format.Format_ARGB32)
+        sb_img.fill(Qt.GlobalColor.transparent)
+        sb.render(sb_img)
+        accent_px = sb_img.pixelColor(1, 58)
+        exp_c = sb._tokens.accent.lower()
+        assert accent_px.name().lower() == exp_c, f"steam/{cmode} sidebar accent bar got {accent_px.name()}, expected {exp_c}"
+
+    for cmode in ("light", "dark"):
+        qss = build_theme_stylesheet(get_theme_tokens("liquid_glass", cmode, "clear"))
+        for sel in ("QPushButton#NavItem", "QPlainTextEdit#LogConsole", "\nQMenu {"):
+            idx = qss.find(sel)
+            assert idx != -1, f"missing selector {sel} in liquid_glass/{cmode} QSS"
+            block = qss[idx : qss.find("}", idx)]
+            assert "border-radius: 10px;" in block, f"expected 10px radius preserved for {sel} in liquid_glass/{cmode}: {block}"
+        for sel in ('QPushButton[class="SteamPrimary"]', 'QPushButton[class="SteamSecondary"]'):
+            idx = qss.find(sel)
+            assert idx != -1, f"missing selector {sel} in liquid_glass/{cmode} QSS"
+            block = qss[idx : qss.find("}", idx)]
+            assert "border-radius: 8px;" in block, f"expected 8px radius preserved for {sel} in liquid_glass/{cmode}: {block}"
+    print("  PASS: Steam Classic square geometry & Liquid Glass preservation")
+
+
+def test_themed_tray_menu() -> None:
+    print("  Testing ThemedTrayMenu dual-style QSS & corner alpha...")
+    _ = QApplication.instance() or QApplication(sys.argv[:1])
+    for cmode in ("light", "dark"):
+        qss_g = build_theme_stylesheet(get_theme_tokens("liquid_glass", cmode, "clear"))
+        idx = qss_g.find("QMenu#TrayMenu {")
+        assert idx != -1, f"missing QMenu#TrayMenu in liquid_glass/{cmode}"
+        block = qss_g[idx : qss_g.find("}", idx)]
+        assert "background: transparent;" in block
+        idx_i = qss_g.find("QMenu#TrayMenu::item {")
+        block_i = qss_g[idx_i : qss_g.find("}", idx_i)]
+        assert "border-radius: 6px;" in block_i
+        assert "QMenu::separator" in qss_g
+
+        qss_s = build_theme_stylesheet(get_theme_tokens("steam", cmode, "clear"))
+        idx_si = qss_s.find("QMenu#TrayMenu::item {")
+        block_si = qss_s[idx_si : qss_s.find("}", idx_si)]
+        assert "border-radius: 0px;" in block_si
+        assert "border-left: 3px solid transparent;" in block_si
+        assert "QMenu#TrayMenu::item:selected" in qss_s
+
+    for theme, cmode in (
+        ("liquid_glass", "light"),
+        ("liquid_glass", "dark"),
+        ("steam", "dark"),
+        ("steam", "light"),
+    ):
+        tok = get_theme_tokens(theme, cmode, "clear")
+        menu = ThemedTrayMenu(tok)
+        menu.setStyleSheet(build_theme_stylesheet(tok))
+        menu.addAction("显示主界面")
+        menu.addSeparator()
+        menu.addAction("皮肤：Apple 液态玻璃")
+        menu.addAction("皮肤：Steam 经典")
+        menu.adjustSize()
+        w, h = menu.width(), menu.height()
+        img = QImage(w, h, QImage.Format.Format_ARGB32)
+        img.fill(Qt.GlobalColor.transparent)
+        menu.render(img)
+        for pt in ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1), (w // 2, h // 2)):
+            alpha = img.pixelColor(*pt).alpha()
+            assert alpha == 255, (
+                f"ThemedTrayMenu({theme}, {cmode}) pixel {pt} alpha={alpha}, expected opaque 255"
+            )
+        ctr = img.pixelColor(w // 2, h // 2)
+        if theme == "liquid_glass" and cmode == "light":
+            assert ctr.blue() > ctr.red() >= 220, f"expected cool frosted white, got {(ctr.red(), ctr.green(), ctr.blue())}"
+        elif theme == "steam" and cmode == "dark":
+            assert (ctr.red(), ctr.green(), ctr.blue()) == (27, 34, 44), f"unexpected steam dark fill: {(ctr.red(), ctr.green(), ctr.blue())}"
+            bd = img.pixelColor(0, h // 2)
+            assert (bd.red(), bd.green(), bd.blue()) == (50, 62, 79), f"unexpected steam dark border: {(bd.red(), bd.green(), bd.blue())}"
+        elif theme == "steam" and cmode == "light":
+            assert (ctr.red(), ctr.green(), ctr.blue()) == (255, 255, 255), f"unexpected steam light fill: {(ctr.red(), ctr.green(), ctr.blue())}"
+    print("  PASS: ThemedTrayMenu dual-style QSS & opaque fallback palette")
 
 
 def test_bridge_service_hotswap_and_gui(preview_dir: Path | None = None) -> None:
@@ -165,7 +349,7 @@ def test_bridge_service_hotswap_and_gui(preview_dir: Path | None = None) -> None
     svc.inject_test_frame(fr)
 
     snap = svc.get_snapshot()
-    assert snap.left.packets == 1 and snap.left.battery_pct == 89
+    assert snap.left.packets == 1 and snap.left.battery_pct == 100
     assert snap.right.packets == 1 and (snap.right.buttons & Ns2Bit.A)
 
     # Trigger UI slider / toggle updates
@@ -231,6 +415,22 @@ def test_bridge_service_hotswap_and_gui(preview_dir: Path | None = None) -> None
     assert ticks_ms < 12.0 * ci_scale, f"30x _on_tick too slow: {ticks_ms:.2f} ms"
 
     # Interactive animation smoke tests (page slide/fade, theme crossfade, toggle, segmented thumb)
+    win.apply_appearance(ui_theme="steam", color_mode="dark", glass_variant="clear", persist=False, animate=False)
+    win.select_page(0, animate=False)
+    QApplication.processEvents()
+    win.select_page(4, animate=True)
+    assert win._page_overlay.isVisible() and win._page_overlay._opaque_crossfade is True
+    assert win._page_overlay._new_pm is not None and not win._page_overlay._new_pm.isNull()
+    mid_img = QImage(max(1, win._page_overlay.width()), max(1, win._page_overlay.height()), QImage.Format.Format_ARGB32)
+    mid_img.fill(Qt.GlobalColor.transparent)
+    win._page_overlay._progress = 0.5
+    win._page_overlay.render(mid_img)
+    assert mid_img.pixelColor(mid_img.width() // 2, mid_img.height() // 2).alpha() == 255
+    t_end = time.monotonic() + 0.25
+    while time.monotonic() < t_end:
+        QApplication.processEvents()
+        time.sleep(0.01)
+
     win.select_page(1, animate=True)
     win.apply_appearance(ui_theme="liquid_glass", color_mode="light", glass_variant="clear", persist=False, animate=True)
     win.tg_sync_ble_rate.toggle()
@@ -242,6 +442,41 @@ def test_bridge_service_hotswap_and_gui(preview_dir: Path | None = None) -> None
     # Restore viewport visibility sanity & reset theme
     win.select_page(0, animate=False)
     win.apply_appearance(ui_theme="steam", color_mode="dark", glass_variant="clear", persist=True, animate=False)
+
+    # Verify ThemedTrayMenu tracks theme switches cleanly
+    assert isinstance(win._tray_menu, ThemedTrayMenu)
+    win.apply_appearance(ui_theme="liquid_glass", color_mode="light", glass_variant="clear", persist=False, animate=False)
+    assert win._tray_menu._tokens.is_glass and not win._tray_menu._tokens.is_dark
+    win._on_tray_about_to_show()
+    win.apply_appearance(ui_theme="steam", color_mode="dark", glass_variant="clear", persist=False, animate=False)
+    assert not win._tray_menu._tokens.is_glass and win._tray_menu._tokens.is_dark
+    win._on_tray_about_to_show()
+
+    # Verify About TwinBridge card on diagnostics page (intercept URL opener to avoid launching a browser)
+    win.select_page(5, animate=False)
+    QApplication.processEvents()
+    assert win.about_card is not None
+    assert win.btn_about_repo.text() == "GitHub 主页"
+    assert win.btn_about_issues.text() == "反馈问题"
+    assert win.btn_about_sponsor.text() == "支持项目 ☕"
+    assert KOFI_URL == "https://ko-fi.com/kumariyuuki", f"unexpected KOFI_URL: {KOFI_URL}"
+    opened_urls: list[str] = []
+    orig_open_url = win._open_external_url
+    try:
+        win._open_external_url = lambda url: (opened_urls.append(url), True)[1]
+        win.btn_about_repo.click()
+        win.btn_about_issues.click()
+        dlg = win._build_sponsor_dialog()
+        try:
+            assert not dlg.wechat_pixmap.isNull(), "sponsor-wechat.png missing in SponsorDialog"
+            assert not dlg.alipay_pixmap.isNull(), "sponsor-alipay.png missing in SponsorDialog"
+            dlg.btn_kofi.click()
+            dlg.btn_github_sponsor.click()
+        finally:
+            dlg.close()
+    finally:
+        win._open_external_url = orig_open_url
+    assert opened_urls == [REPO_URL, ISSUES_URL, KOFI_URL, SPONSOR_URL], f"unexpected about URLs: {opened_urls}"
 
     # Hot-swap to Joy-Con 1 (HIDMaestro)
     if skip_hw:
@@ -469,6 +704,9 @@ def main() -> None:
 
     preview_dir = Path(args.preview_dir) if args.preview_dir else None
     test_config_roundtrip()
+    test_liquid_glass_rounded_corners()
+    test_steam_square_geometry()
+    test_themed_tray_menu()
     test_bridge_service_hotswap_and_gui(preview_dir=preview_dir)
     test_ble_disconnect_guards_and_threading()
     test_win_ble_interval_optimizer()

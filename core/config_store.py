@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import tempfile
 from dataclasses import asdict, dataclass
@@ -32,6 +33,8 @@ def _clamp_int(val: object, lo: int, hi: int, default: int) -> int:
 def _clamp_float(val: object, lo: float, hi: float, default: float) -> float:
     try:
         v = float(val)  # type: ignore[arg-type]
+        if not math.isfinite(v):
+            return default
         return max(lo, min(hi, v))
     except Exception:
         return default

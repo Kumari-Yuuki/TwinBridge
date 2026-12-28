@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "twinbridge"
-version = "1.0.0"
+version = "1.1.0"
 description = "Native Windows 10/11 Bluetooth LE bridge for Switch 2 Joy-Con 2 and NYXI Hyperion 3 Ultra controllers."
 readme = "README.md"
 license = { text = "GPL-3.0-or-later" }

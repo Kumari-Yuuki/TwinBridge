@@ -10,11 +10,12 @@ import urllib.request
 from pathlib import Path
 from typing import Optional
 
-from PyQt6.QtCore import QSize, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QAction, QCloseEvent, QColor, QIcon, QPixmap
+from PyQt6.QtCore import QEvent, QSize, Qt, QTimer, QUrl, pyqtSignal
+from PyQt6.QtGui import QAction, QCloseEvent, QColor, QDesktopServices, QIcon, QPixmap
 from PyQt6.QtWidgets import (
     QApplication,
     QComboBox,
+    QDialog,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -29,10 +30,11 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from core import __version__
 from core.bridge_service import BridgeService, BridgeSnapshot
 from core.config_store import BridgeConfig
 from core.device_cleanup import count_own_devices, is_admin
-from core.runtime_paths import is_frozen, resolve_hidmaestro_assets
+from core.runtime_paths import resolve_hidmaestro_assets, search_roots
 
 from .steam_theme import (
     AmbientGlassRoot,
@@ -45,6 +47,7 @@ from .steam_theme import (
     SteamSlider,
     SteamToggle,
     ThemeTokens,
+    ThemedTrayMenu,
     VALID_COLOR_MODES,
     VALID_GLASS_VARIANTS,
     VALID_UI_THEMES,
@@ -52,8 +55,8 @@ from .steam_theme import (
     build_app_icon,
     build_theme_stylesheet,
     get_theme_tokens,
+    make_menu_icon,
     make_nav_icon,
-    resolve_is_dark,
     sync_windows_backdrop,
 )
 from .widgets_visualizer import ControllerDiagramWidget, ImuVisualizerWidget, StickScopeWidget
@@ -88,6 +91,164 @@ _NAV_DEFS = [
     ("diagnostics", "6. 系统诊断与日志", "系统诊断"),
 ]
 
+REPO_URL = "https://github.com/Kumari-Yuuki/TwinBridge"
+ISSUES_URL = "https://github.com/Kumari-Yuuki/TwinBridge/issues"
+SPONSOR_URL = "https://github.com/Kumari-Yuuki/TwinBridge#sponsor"
+KOFI_URL = "https://ko-fi.com/kumariyuuki"
+
+
+def _resolve_sponsor_asset(filename: str) -> Optional[Path]:
+    for root in search_roots():
+        cand = root / "assets" / filename
+        if cand.is_file():
+            return cand
+    return None
+
+
+class SponsorDialog(QDialog):
+    """Theme-aware voluntary sponsorship dialog with Ko-fi & privacy-stripped QR codes."""
+
+    def __init__(
+        self,
+        tokens: ThemeTokens,
+        open_url,
+        parent: Optional[QWidget] = None,
+    ) -> None:
+        super().__init__(parent)
+        self._tokens = tokens
+        self._open_url = open_url
+        self.setWindowTitle("支持 TwinBridge")
+        self.setModal(True)
+        self.setMinimumWidth(460)
+
+        win_radius = 14 if tokens.is_glass else 0
+        card_radius = 12 if tokens.is_glass else 2
+        btn_radius = 8 if tokens.is_glass else 2
+        dlg_bg = "#1C2130" if (tokens.is_glass and tokens.is_dark) else (
+            "#F3F6FB" if (tokens.is_glass and not tokens.is_dark) else tokens.bg_group
+        )
+        self.setStyleSheet(
+            f"""
+            QDialog {{
+                background: {dlg_bg};
+                color: {tokens.text_primary};
+                border: 1px solid {tokens.card_border};
+                border-radius: {win_radius}px;
+            }}
+            QLabel {{
+                background: transparent;
+                color: {tokens.text_primary};
+            }}
+            QFrame#QrTile {{
+                background: #FFFFFF;
+                border: 1px solid {tokens.card_border};
+                border-radius: {card_radius}px;
+            }}
+            QPushButton[class="SteamPrimary"] {{
+                background: {tokens.accent};
+                color: #FFFFFF;
+                border: 1px solid {tokens.accent};
+                border-radius: {btn_radius}px;
+                padding: 8px 16px;
+                font-weight: 600;
+            }}
+            QPushButton[class="SteamPrimary"]:hover {{
+                background: {tokens.accent_hover};
+            }}
+            QPushButton[class="SteamSecondary"] {{
+                background: {tokens.bg_inset};
+                color: {tokens.text_primary};
+                border: 1px solid {tokens.card_border};
+                border-radius: {btn_radius}px;
+                padding: 8px 14px;
+            }}
+            QPushButton[class="SteamSecondary"]:hover {{
+                background: {tokens.bg_hover};
+            }}
+            """
+        )
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(22, 20, 22, 18)
+        root.setSpacing(14)
+
+        title = QLabel("支持 TwinBridge ☕")
+        title.setStyleSheet(f"font-size: 16px; font-weight: 700; color: {tokens.text_primary};")
+        root.addWidget(title)
+
+        sub = QLabel(
+            "TwinBridge 基于 GPL-3.0 完全免费开源。赞赏纯属自愿，全部功能始终免费开放；"
+            "如果它帮到了你，欢迎扫码或通过 Ko-fi 支持后续维护。"
+        )
+        sub.setWordWrap(True)
+        sub.setStyleSheet(f"font-size: 12px; color: {tokens.text_secondary};")
+        root.addWidget(sub)
+
+        qr_row = QHBoxLayout()
+        qr_row.setSpacing(14)
+        self.wechat_pixmap = self._add_qr_tile(qr_row, "sponsor-wechat.png", "微信支付")
+        self.alipay_pixmap = self._add_qr_tile(qr_row, "sponsor-alipay.png", "支付宝")
+        root.addLayout(qr_row)
+
+        btns = QHBoxLayout()
+        btns.setSpacing(10)
+        self.btn_kofi = QPushButton("Ko-fi 海外赞赏 ☕")
+        self.btn_kofi.setProperty("class", "SteamPrimary")
+        self.btn_kofi.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_kofi.setToolTip(KOFI_URL)
+        self.btn_kofi.clicked.connect(lambda: self._open_url(KOFI_URL))
+
+        self.btn_github_sponsor = QPushButton("GitHub 赞赏页")
+        self.btn_github_sponsor.setProperty("class", "SteamSecondary")
+        self.btn_github_sponsor.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_github_sponsor.setToolTip(SPONSOR_URL)
+        self.btn_github_sponsor.clicked.connect(lambda: self._open_url(SPONSOR_URL))
+
+        btn_close = QPushButton("关闭")
+        btn_close.setProperty("class", "SteamSecondary")
+        btn_close.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_close.clicked.connect(self.accept)
+
+        btns.addWidget(self.btn_kofi)
+        btns.addWidget(self.btn_github_sponsor)
+        btns.addStretch()
+        btns.addWidget(btn_close)
+        root.addLayout(btns)
+
+    def _add_qr_tile(self, parent_layout: QHBoxLayout, filename: str, caption_text: str) -> QPixmap:
+        tile = QFrame()
+        tile.setObjectName("QrTile")
+        tile_lay = QVBoxLayout(tile)
+        tile_lay.setContentsMargins(12, 12, 12, 10)
+        tile_lay.setSpacing(6)
+
+        img_lbl = QLabel()
+        img_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        img_lbl.setFixedSize(172, 172)
+        path = _resolve_sponsor_asset(filename)
+        pm = QPixmap(str(path)) if path is not None else QPixmap()
+        if not pm.isNull():
+            img_lbl.setPixmap(
+                pm.scaled(
+                    168,
+                    168,
+                    Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation,
+                )
+            )
+        else:
+            img_lbl.setText("未找到二维码")
+            img_lbl.setStyleSheet("color: #6B7280; font-size: 12px;")
+
+        cap = QLabel(caption_text)
+        cap.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        cap.setStyleSheet("color: #111827; font-size: 12.5px; font-weight: 600;")
+
+        tile_lay.addWidget(img_lbl, alignment=Qt.AlignmentFlag.AlignCenter)
+        tile_lay.addWidget(cap)
+        parent_layout.addWidget(tile, stretch=1)
+        return pm
+
 
 class MainWindow(QMainWindow):
     """Dual-style (Steam Classic / Apple Liquid Glass macOS Tahoe HIG) PyQt6 control center."""
@@ -105,6 +266,7 @@ class MainWindow(QMainWindow):
         self._app_icon: QIcon = build_app_icon()
         self._force_quit = False
         self._last_log_seq = -1
+        self._last_log_lines: list[str] = []
         self._last_hdr_mode_txt = ""
         self._last_hdr_side_state: dict[str, Optional[tuple]] = {"L": None, "R": None}
         self._last_hdr_side_txt: dict[str, str] = {"L": "", "R": ""}
@@ -114,7 +276,6 @@ class MainWindow(QMainWindow):
         self._last_nav_icon_key: Optional[tuple] = None
         self._diag_cache: Optional[dict] = None
         self._diag_busy = False
-        self._admin_is_ok = is_admin()
         self._diagUpdated.connect(self._apply_diagnostics_result)
 
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
@@ -125,7 +286,7 @@ class MainWindow(QMainWindow):
 
         self._root = AmbientGlassRoot(self._tokens)
         self.setCentralWidget(self._root)
-        self.setStyleSheet(build_theme_stylesheet(self._tokens))
+        self._qss_keys: dict[int, tuple[str, bool, str]] = {}
 
         root_lay = QVBoxLayout(self._root)
         root_lay.setContentsMargins(0, 0, 0, 0)
@@ -144,6 +305,7 @@ class MainWindow(QMainWindow):
         # Right content column (hosts borderless macOS toolbar in Liquid Glass mode)
         self._content_col = QWidget()
         self._content_col.setObjectName("ContentCol")
+        self._content_col.setStyleSheet("QWidget#ContentCol { background: transparent; }")
         content_lay = QVBoxLayout(self._content_col)
         content_lay.setContentsMargins(0, 0, 0, 0)
         content_lay.setSpacing(0)
@@ -227,14 +389,12 @@ class MainWindow(QMainWindow):
         if is_admin():
             self._admin_widget: QWidget = QLabel("🛡 管理员")
             self._admin_widget.setObjectName("AdminOkPill")
-            self._admin_is_ok = True
         else:
             btn = QPushButton("⚠ 管理员重启")
             btn.setObjectName("AdminWarnPill")
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
             btn.clicked.connect(_relaunch_as_admin)
             self._admin_widget = btn
-            self._admin_is_ok = False
 
         lay.addWidget(self.hdr_mode_pill)
         lay.addWidget(self.hdr_l_pill)
@@ -318,17 +478,23 @@ class MainWindow(QMainWindow):
 
         self._nav_rail_lay.addStretch()
 
+        self._sb_footer = QWidget()
+        self._sb_footer_lay = QVBoxLayout(self._sb_footer)
+        self._sb_footer_lay.setContentsMargins(0, 0, 0, 0)
+        self._sb_footer_lay.setSpacing(6)
+
         recal_btn = QPushButton("重置摇杆 / 零偏")
         recal_btn.setProperty("class", "SteamSecondary")
         recal_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         recal_btn.clicked.connect(self.service.recalibrate)
-        self._nav_rail_lay.addWidget(recal_btn)
+        self._sb_footer_lay.addWidget(recal_btn)
 
         quit_btn = QPushButton("安全断开并退出")
         quit_btn.setProperty("class", "SteamDanger")
         quit_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         quit_btn.clicked.connect(self.quit_safely)
-        self._nav_rail_lay.addWidget(quit_btn)
+        self._sb_footer_lay.addWidget(quit_btn)
+        self._nav_rail_lay.addWidget(self._sb_footer)
         return rail
 
     def showEvent(self, ev) -> None:
@@ -356,12 +522,24 @@ class MainWindow(QMainWindow):
         old_idx = self.stack.currentIndex()
         can_anim = bool(animate and self.isVisible() and idx != old_idx and self.stack.height() > 20)
 
+        t = self._tokens
+        bg_col = None if t.is_glass else QColor(t.bg_window)
         old_pm: Optional[QPixmap] = None
         if can_anim:
-            old_w = self.stack.currentWidget()
-            old_vp = old_w.viewport() if isinstance(old_w, QScrollArea) else old_w
-            if old_vp is not None:
-                old_pm = _render_widget_layer(old_vp)
+            if self._page_overlay.isVisible():
+                old_pm = _render_widget_layer(
+                    self._page_overlay,
+                    flags=QWidget.RenderFlag.DrawWindowBackground | QWidget.RenderFlag.DrawChildren,
+                    bg_color=bg_col,
+                )
+            else:
+                old_w = self.stack.currentWidget()
+                old_vp = old_w.viewport() if isinstance(old_w, QScrollArea) else old_w
+                if old_vp is not None:
+                    old_pm = _render_widget_layer(old_vp, bg_color=bg_col)
+
+        qss_key = (t.ui_theme, t.is_dark, t.glass_variant)
+        self._ensure_widget_qss(self.stack.widget(idx), build_theme_stylesheet(t), qss_key)
 
         self.stack.setCurrentIndex(idx)
         for i, b in enumerate(self._nav_buttons):
@@ -378,17 +556,40 @@ class MainWindow(QMainWindow):
             new_w = self.stack.currentWidget()
             new_vp = new_w.viewport() if isinstance(new_w, QScrollArea) else new_w
             if new_vp is not None:
-                QApplication.processEvents()
-                new_pm = _render_widget_layer(new_vp)
-                direction = 1.0 if idx > old_idx else -1.0
-                self._page_overlay.start_transition(
-                    old_pm,
-                    new_pm,
-                    self.stack.geometry(),
-                    duration_ms=170,
-                    slide_px=12.0 * direction,
-                    hide_widget=new_vp,
-                )
+                # Flush only non-painting polish/layout events so the new page never flashes before the overlay
+                for ev_type in (QEvent.Type.PolishRequest, QEvent.Type.Polish, QEvent.Type.LayoutRequest):
+                    QApplication.sendPostedEvents(None, int(ev_type))
+                if isinstance(new_w, QScrollArea) and new_w.widget() is not None:
+                    inner = new_w.widget()
+                    if inner.layout() is not None:
+                        inner.layout().activate()
+                if new_w.layout() is not None:
+                    new_w.layout().activate()
+                QApplication.sendPostedEvents(None, int(QEvent.Type.LayoutRequest))
+                new_pm = _render_widget_layer(new_vp, bg_color=bg_col)
+                if t.is_glass:
+                    direction = 1.0 if idx > old_idx else -1.0
+                    self._page_overlay.start_transition(
+                        old_pm,
+                        new_pm,
+                        self.stack.geometry(),
+                        duration_ms=165,
+                        slide_px=6.0 * direction,
+                        hide_widget=new_vp,
+                        bg_color=None,
+                        opaque_crossfade=False,
+                    )
+                else:
+                    self._page_overlay.start_transition(
+                        old_pm,
+                        new_pm,
+                        self.stack.geometry(),
+                        duration_ms=145,
+                        slide_px=0.0,
+                        hide_widget=new_vp,
+                        bg_color=bg_col,
+                        opaque_crossfade=True,
+                    )
 
     def _refresh_nav_icons(self) -> None:
         t = self._tokens
@@ -851,8 +1052,63 @@ class MainWindow(QMainWindow):
         log_card.body_layout.addLayout(log_btns)
         lay.addWidget(log_card)
 
+        self.about_card = SteamCard(
+            "关于 TwinBridge",
+            "原生 Windows 10/11 蓝牙 LE 分体手柄桥接工具 · 基于 GPL-3.0 协议免费开源",
+        )
+        license_badge = QLabel("GPL-3.0")
+        license_badge.setObjectName("ModeBadge")
+        self.about_card.body_layout.addWidget(
+            SteamSettingRow(
+                f"TwinBridge v{__version__}",
+                "开源免费软件。如果 TwinBridge 对你有帮助，欢迎给项目点 Star 或自愿赞赏支持持续维护。",
+                license_badge,
+            )
+        )
+
+        about_btns = QHBoxLayout()
+        about_btns.setContentsMargins(0, 4, 0, 0)
+        about_btns.setSpacing(10)
+        self.btn_about_repo = QPushButton("GitHub 主页")
+        self.btn_about_repo.setProperty("class", "SteamSecondary")
+        self.btn_about_repo.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_about_repo.setToolTip(REPO_URL)
+        self.btn_about_repo.clicked.connect(lambda: self._open_external_url(REPO_URL))
+
+        self.btn_about_issues = QPushButton("反馈问题")
+        self.btn_about_issues.setProperty("class", "SteamSecondary")
+        self.btn_about_issues.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_about_issues.setToolTip(ISSUES_URL)
+        self.btn_about_issues.clicked.connect(lambda: self._open_external_url(ISSUES_URL))
+
+        self.btn_about_sponsor = QPushButton("支持项目 ☕")
+        self.btn_about_sponsor.setProperty("class", "SteamSecondary")
+        self.btn_about_sponsor.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_about_sponsor.setToolTip("查看微信支付 / 支付宝赞赏码与 Ko-fi 链接")
+        self.btn_about_sponsor.clicked.connect(self._show_sponsor_dialog)
+
+        about_btns.addWidget(self.btn_about_repo)
+        about_btns.addWidget(self.btn_about_issues)
+        about_btns.addWidget(self.btn_about_sponsor)
+        about_btns.addStretch()
+        self.about_card.body_layout.addLayout(about_btns)
+        lay.addWidget(self.about_card)
+
         lay.addStretch()
         return _make_scroll_page(page)
+
+    def _build_sponsor_dialog(self) -> SponsorDialog:
+        return SponsorDialog(self._tokens, self._open_external_url, parent=self)
+
+    def _show_sponsor_dialog(self) -> None:
+        dlg = self._build_sponsor_dialog()
+        dlg.exec()
+
+    def _open_external_url(self, url: str) -> bool:
+        ok = QDesktopServices.openUrl(QUrl(url))
+        if not ok:
+            self.service.append_log(f"[About] 无法打开外部链接: {url}")
+        return ok
 
     def _collect_diagnostics_dict(self) -> dict:
         admin_ok = is_admin()
@@ -940,15 +1196,13 @@ class MainWindow(QMainWindow):
 
         threading.Thread(target=_work, daemon=True, name="diag-checks").start()
 
-    def _refresh_diagnostics_checks(self) -> None:
-        if "admin" not in self.diag_labels:
-            return
-        self._apply_diagnostics_result(self._collect_diagnostics_dict())
-
     def _setup_tray(self) -> None:
         self.tray = QSystemTrayIcon(self._app_icon, self)
         self.tray.setToolTip("TwinBridge — 分体蓝牙手柄桥接工具")
-        menu = QMenu()
+        menu = ThemedTrayMenu(self._tokens, self)
+        self._tray_menu = menu
+        self._last_tray_state_key: Optional[tuple] = None
+
         act_show = QAction("显示主界面", self)
         act_jc1 = QAction("切换到 Joy-Con (L/R) 模式", self)
         act_xb = QAction("切换到 Xbox 360 Pro 模式", self)
@@ -986,9 +1240,47 @@ class MainWindow(QMainWindow):
         menu.addSeparator()
         menu.addAction(act_quit)
 
+        self._tray_act_show = act_show
+        self._tray_mode_acts = {"joycon1": act_jc1, "xbox": act_xb}
+        self._tray_theme_acts = {"liquid_glass": act_theme_glass, "steam": act_theme_steam}
+        self._tray_color_acts = {"light": act_mode_light, "dark": act_mode_dark, "system": act_mode_sys}
+        self._tray_act_rumble = act_rumble
+        self._tray_act_quit = act_quit
+
+        menu.aboutToShow.connect(self._on_tray_about_to_show)
         self.tray.setContextMenu(menu)
         self.tray.activated.connect(self._on_tray_activated)
         self.tray.show()
+
+    def _refresh_tray_menu_state(self, mode: Optional[str] = None) -> None:
+        if not hasattr(self, "_tray_menu"):
+            return
+        cur_mode = mode if mode is not None else self.service.get_snapshot(include_logs=False).mode
+        t = self._tokens
+        state_key = (cur_mode, t.ui_theme, t.is_dark, t.glass_variant, self._color_mode)
+        if state_key == self._last_tray_state_key:
+            return
+        self._last_tray_state_key = state_key
+        white = QColor("#FFFFFF")
+        accent = QColor(t.accent)
+        ico_check = make_menu_icon("check", accent, white)
+        ico_blank = make_menu_icon("blank", accent, white)
+        self._tray_act_show.setIcon(make_menu_icon("window", QColor(t.text_primary), white))
+        for key, act in self._tray_mode_acts.items():
+            act.setIcon(ico_check if cur_mode == key else ico_blank)
+        for key, act in self._tray_theme_acts.items():
+            act.setIcon(ico_check if self._ui_theme == key else ico_blank)
+        for key, act in self._tray_color_acts.items():
+            act.setIcon(ico_check if self._color_mode == key else ico_blank)
+        self._tray_act_rumble.setIcon(make_menu_icon("rumble", QColor(t.text_secondary), white))
+        self._tray_act_quit.setIcon(make_menu_icon("power", QColor(t.danger), white))
+
+    def _on_tray_about_to_show(self) -> None:
+        qss_key = (self._tokens.ui_theme, self._tokens.is_dark, self._tokens.glass_variant)
+        self._ensure_widget_qss(self._tray_menu, build_theme_stylesheet(self._tokens), qss_key)
+        self._refresh_tray_menu_state()
+        self._tray_menu.sync_backdrop()
+        self._tray_menu.adjustSize()
 
     def _restore_from_tray(self) -> None:
         self.showNormal()
@@ -1002,8 +1294,18 @@ class MainWindow(QMainWindow):
         ):
             self._restore_from_tray()
 
-    def apply_theme(self, theme_key: str, persist: bool = True) -> None:
-        self.apply_appearance(ui_theme=theme_key, persist=persist, animate=False)
+    def _ensure_widget_qss(
+        self,
+        widget: Optional[QWidget],
+        qss: str,
+        qss_key: tuple[str, bool, str],
+    ) -> None:
+        if widget is None:
+            return
+        wid = id(widget)
+        if self._qss_keys.get(wid) != qss_key:
+            widget.setStyleSheet(qss)
+            self._qss_keys[wid] = qss_key
 
     def apply_appearance(
         self,
@@ -1030,7 +1332,6 @@ class MainWindow(QMainWindow):
 
         self.setUpdatesEnabled(False)
         try:
-            self.setStyleSheet(build_theme_stylesheet(t))
             self.setWindowTitle(f"TwinBridge — {style_title} · {pol_title}")
             dwm_ok = sync_windows_backdrop(int(self.winId()), t)
             self._root.set_dwm_active(dwm_ok)
@@ -1040,13 +1341,26 @@ class MainWindow(QMainWindow):
             self._mac_toolbar.setVisible(t.is_glass)
             self._sb_brand.setVisible(t.is_glass)
             if t.is_glass:
-                self._nav_rail.setFixedWidth(236)
-                self._nav_rail_lay.setContentsMargins(22, 24, 14, 24)
+                self._nav_rail.setFixedWidth(244)
+                self._nav_rail_lay.setContentsMargins(22, 24, 22, 26)
+                self._nav_rail_lay.setSpacing(4)
+                self._sb_footer_lay.setContentsMargins(0, 0, 0, 0)
                 self._nav_sec_lbl.setText("导航")
             else:
                 self._nav_rail.setFixedWidth(215)
-                self._nav_rail_lay.setContentsMargins(12, 16, 12, 14)
+                self._nav_rail_lay.setContentsMargins(0, 14, 0, 14)
+                self._nav_rail_lay.setSpacing(2)
+                self._sb_footer_lay.setContentsMargins(12, 0, 12, 0)
                 self._nav_sec_lbl.setText("控制器设置")
+
+            qss = build_theme_stylesheet(t)
+            qss_key = (t.ui_theme, t.is_dark, t.glass_variant)
+            self._ensure_widget_qss(self._nav_rail, qss, qss_key)
+            self._ensure_widget_qss(self._mac_toolbar if t.is_glass else self._header_bar, qss, qss_key)
+            self._ensure_widget_qss(self.stack.currentWidget(), qss, qss_key)
+            if hasattr(self, "_tray_menu"):
+                self._tray_menu.apply_tokens(t)
+                self._ensure_widget_qss(self._tray_menu, qss, qss_key)
 
             self._root.apply_tokens(t)
             self._header_bar.apply_tokens(t)
@@ -1078,11 +1392,14 @@ class MainWindow(QMainWindow):
             self._refresh_nav_icons()
             self._restyle_diagnostics_labels()
             snap = self.service.get_snapshot(include_logs=False)
+            if hasattr(self, "_tray_menu"):
+                self._refresh_tray_menu_state(mode=snap.mode)
             self._update_header(snap)
             self.side_card_l.update_side(snap.left)
             self.side_card_r.update_side(snap.right)
             self.mode_card_jc1.set_state(snap.mode == "joycon1", snap.backend_ready, snap.switching_mode)
             self.mode_card_xbox.set_state(snap.mode == "xbox", snap.backend_ready, snap.switching_mode)
+            self._nav_rail_lay.activate()
             self._nav_rail.sync_pill_geometry()
         finally:
             self.setUpdatesEnabled(True)
@@ -1160,7 +1477,7 @@ class MainWindow(QMainWindow):
             return
 
         page_idx = self.stack.currentIndex()
-        snap = self.service.get_snapshot(include_logs=(page_idx == 5))
+        snap = self.service.get_snapshot(include_logs=(page_idx == 5), since_log_seq=self._last_log_seq)
         self._update_header(snap)
 
         # Sync live toggles triggered from physical controller chords (C / C+R) only when changed
@@ -1193,7 +1510,9 @@ class MainWindow(QMainWindow):
             dz = (self._cfg.stick_deadband / float(self._cfg.phys_travel)) if snap.mode == "joycon1" else self._cfg.deadzone
             fp = (
                 1,
-                snap.left.packets, snap.right.packets,
+                snap.left.raw_x, snap.left.raw_y, round(snap.left.out_x, 3), round(snap.left.out_y, 3),
+                snap.right.raw_x, snap.right.raw_y, round(snap.right.out_x, 3), round(snap.right.out_y, 3),
+                snap.right.mouse_dx, snap.right.mouse_dy,
                 snap.left.buttons, snap.right.buttons,
                 snap.left.connected, snap.right.connected,
                 snap.mode, round(dz, 4), self._cfg.phys_travel, self._cfg.nintendo_layout,
@@ -1207,7 +1526,9 @@ class MainWindow(QMainWindow):
             dz = (self._cfg.stick_deadband / float(self._cfg.phys_travel)) if snap.mode == "joycon1" else self._cfg.deadzone
             fp = (
                 2,
-                snap.left.packets, snap.right.packets,
+                snap.left.raw_x, snap.left.raw_y, round(snap.left.out_x, 3), round(snap.left.out_y, 3),
+                snap.right.raw_x, snap.right.raw_y, round(snap.right.out_x, 3), round(snap.right.out_y, 3),
+                snap.left.imu_raw, snap.right.imu_raw,
                 snap.left.connected, snap.right.connected,
                 snap.mode, round(dz, 4), self._cfg.phys_travel,
                 snap.live_gyro_mode, snap.live_gyro_bias,
@@ -1218,8 +1539,17 @@ class MainWindow(QMainWindow):
                 self.imu_widget.update_snapshot(snap)
         elif page_idx == 5:
             if snap.log_seq != self._last_log_seq:
+                prev_len = len(self._last_log_lines)
+                if (
+                    self._last_log_seq >= 0
+                    and len(snap.logs) > prev_len
+                    and snap.logs[:prev_len] == self._last_log_lines
+                ):
+                    self.log_console.appendPlainText("\n".join(snap.logs[prev_len:]))
+                else:
+                    self.log_console.setPlainText("\n".join(snap.logs))
+                self._last_log_lines = list(snap.logs)
                 self._last_log_seq = snap.log_seq
-                self.log_console.setPlainText("\n".join(snap.logs))
                 sb = self.log_console.verticalScrollBar()
                 sb.setValue(sb.maximum())
 
@@ -1243,7 +1573,7 @@ class MainWindow(QMainWindow):
         ):
             if st.connected:
                 hz = f"{st.hz:.0f}Hz" if st.hz > 0 else "在线"
-                bat = f" {st.battery_pct}%" if st.battery_pct >= 0 else ""
+                bat = f" {st.battery_pct}%{'⚡' if st.charging else ''}" if st.battery_pct >= 0 else ""
                 txt = f"{side}: ● {hz}{bat}"
                 state_kind = "connected"
             elif st.connecting:
@@ -1274,7 +1604,7 @@ class MainWindow(QMainWindow):
                     col = t.text_secondary
                     bg = "rgba(120,120,128,0.15)" if t.is_glass else t.bg_inset
                     border = "none" if t.is_glass else f"1px solid {t.card_border}"
-                css = f"background-color: {bg}; color: {col}; border: {border}; border-radius: 11px; padding: 4px 10px; font-size: 11.5px; font-weight: 600;"
+                css = f"background-color: {bg}; color: {col}; border: {border}; border-radius: {11 if t.is_glass else 2}px; padding: 4px 10px; font-size: 11.5px; font-weight: 600;"
                 for pill in pills:
                     pill.setStyleSheet(css)
 

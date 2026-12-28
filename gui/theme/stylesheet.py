@@ -18,9 +18,9 @@ def build_theme_stylesheet(tokens: ThemeTokens) -> str:
         if tokens.is_glass
         else '"Microsoft YaHei UI", "Segoe UI", sans-serif'
     )
-    nav_radius = 10 if tokens.is_glass else 8
-    btn_radius = 8 if tokens.is_glass else 6
-    card_radius = 14 if tokens.is_glass else 10
+    nav_radius = 10 if tokens.is_glass else 0
+    btn_radius = 8 if tokens.is_glass else 2
+    card_radius = 14 if tokens.is_glass else 0
     sb_handle = (
         "rgba(0,0,0,0.22)"
         if (tokens.is_glass and not tokens.is_dark)
@@ -78,16 +78,21 @@ def build_theme_stylesheet(tokens: ThemeTokens) -> str:
         "QFrame#ModeCard { background: transparent; border: none; }"
         if tokens.is_glass
         else (
-            f"QFrame#ModeCard {{ background-color: {tokens.bg_group}; border: 2px solid {tokens.card_border}; border-radius: 12px; }}"
+            f"QFrame#ModeCard {{ background-color: {tokens.bg_group}; border: 2px solid {tokens.card_border}; border-radius: 0px; }}"
             f"\nQFrame#ModeCard[active=\"true\"] {{ background-color: {tokens.accent_soft}; border: 2px solid {tokens.accent}; }}"
         )
+    )
+    nav_item_box_qss = (
+        f"padding: 8px 12px;\n    border-radius: {nav_radius}px;\n    border: 1px solid transparent;"
+        if tokens.is_glass
+        else f"padding: 9px 14px;\n    border-radius: {nav_radius}px;\n    border: none;\n    border-left: 3px solid transparent;"
     )
     nav_checked_qss = (
         f"background-color: transparent; border: 1px solid transparent; color: {tokens.nav_active_text}; font-weight: 600;"
         if tokens.is_glass
         else (
-            f"background-color: {tokens.nav_active_bg}; "
-            f"border: 1px solid {tokens.nav_active_border}; "
+            f"background-color: transparent; "
+            f"border: none; border-left: 3px solid transparent; "
             f"color: {tokens.nav_active_text}; font-weight: 600;"
         )
     )
@@ -144,11 +149,11 @@ QSlider#SteamRange::groove:horizontal {{
     height: 6px;
     background: {tokens.bg_inset};
     border: 1px solid {tokens.slider_track};
-    border-radius: 3px;
+    border-radius: 0px;
 }}
 QSlider#SteamRange::sub-page:horizontal {{
     background: {tokens.accent};
-    border-radius: 3px;
+    border-radius: 0px;
 }}
 QSlider#SteamRange::handle:horizontal {{
     background: #FFFFFF;
@@ -161,21 +166,21 @@ QSlider#SteamRange::handle:horizontal {{
 QLabel#SliderVal {{
     background-color: {tokens.bg_inset};
     border: 1px solid {tokens.card_border};
-    border-radius: 6px;
+    border-radius: 2px;
     padding: 3px 6px;
     color: {tokens.accent_text};
     font-weight: 600;
 }}
 """
         row_qss = f"""
-QWidget#SettingRow {{ background-color: {tokens.bg_inset}; border: 1px solid {tokens.separator}; border-radius: 8px; }}
+QWidget#SettingRow {{ background-color: {tokens.bg_inset}; border: 1px solid {tokens.separator}; border-radius: 0px; }}
 QLabel#RowTitle {{ font-size: 13px; font-weight: 600; color: {tokens.text_primary}; }}
 QLabel#RowSub {{ font-size: 11px; color: {tokens.text_secondary}; }}
 """
         card_lbl_qss = f"""
 QLabel#CardTitle {{ font-size: 15px; font-weight: 700; color: {tokens.text_primary}; }}
 QLabel#CardSubtitle {{ font-size: 12px; color: {tokens.text_secondary}; }}
-QLabel#ModeBadge {{ background-color: {tokens.accent_soft}; color: {tokens.accent_text}; border: 1px solid {tokens.card_border}; border-radius: 5px; padding: 2px 8px; font-size: 11px; font-weight: 700; }}
+QLabel#ModeBadge {{ background-color: {tokens.accent_soft}; color: {tokens.accent_text}; border: 1px solid {tokens.card_border}; border-radius: 2px; padding: 2px 8px; font-size: 11px; font-weight: 700; }}
 QLabel#ModeTitle {{ font-size: 15px; font-weight: 700; color: {tokens.text_primary}; }}
 QLabel#ModeBullet {{ color: {tokens.text_secondary}; font-size: 12px; }}
 QLabel#SideTitleL {{ font-size: 15px; font-weight: 700; color: {tokens.cyan_l}; }}
@@ -185,6 +190,11 @@ QLabel#SideTitleR {{ font-size: 15px; font-weight: 700; color: {tokens.coral_r};
     qss = f"""
 QMainWindow, QWidget#RootWindow {{
     background: {root_bg};
+    color: {tokens.text_primary};
+    font-family: {font_stack};
+    font-size: 13px;
+}}
+QFrame#HeaderBar, QFrame#NavRail, QWidget#MacToolbar, QScrollArea, QMenu {{
     color: {tokens.text_primary};
     font-family: {font_stack};
     font-size: 13px;
@@ -200,9 +210,7 @@ QLabel {{
 {rail_qss}
 QPushButton#NavItem {{
     text-align: left;
-    padding: 8px 12px;
-    border-radius: {nav_radius}px;
-    border: 1px solid transparent;
+    {nav_item_box_qss}
     color: {tokens.text_secondary};
     background-color: transparent;
     font-size: 13px;
@@ -214,6 +222,9 @@ QPushButton#NavItem:hover {{
 }}
 QPushButton#NavItem:checked {{
     {nav_checked_qss}
+}}
+QPushButton#NavItem:checked:hover {{
+    background-color: transparent;
 }}
 {card_qss}
 {mode_qss}
@@ -231,18 +242,18 @@ QLabel#HdrSub {{ font-size: 11px; color: {tokens.text_secondary}; }}
 QLabel#MacTitle {{ font-size: 22px; font-weight: 700; color: {tokens.text_primary}; }}
 QLabel#SbBrandTitle {{ font-size: 13px; font-weight: 700; color: {tokens.text_primary}; }}
 QLabel#SbBrandSub {{ font-size: 10.5px; color: {tokens.text_secondary}; }}
-QLabel#NavSecLbl {{ color: {tokens.text_tertiary}; font-size: 11px; font-weight: 700; padding: 2px 10px 4px 10px; }}
+QLabel#NavSecLbl {{ color: {tokens.text_tertiary}; font-size: 11px; font-weight: 700; padding: {("2px 10px 4px 10px" if tokens.is_glass else "2px 16px 6px 16px")}; }}
 QLabel#GuideTip {{ color: {tokens.text_secondary}; font-size: 12px; line-height: 1.55; }}
 QFrame#GuideSep {{ background-color: {tokens.separator}; border: none; }}
-QLabel#BackendErrBanner {{ background-color: {tokens.danger_bg}; color: {tokens.danger_text}; border: 1px solid {tokens.danger_border}; border-radius: 8px; padding: 10px; }}
-QLabel#HdrModePill {{ background-color: {tokens.accent_soft}; color: {tokens.accent_text}; border: 1px solid {tokens.card_border}; border-radius: 12px; padding: 4px 11px; font-size: 12px; font-weight: 600; }}
+QLabel#BackendErrBanner {{ background-color: {tokens.danger_bg}; color: {tokens.danger_text}; border: 1px solid {tokens.danger_border}; border-radius: {8 if tokens.is_glass else 0}px; padding: 10px; }}
+QLabel#HdrModePill {{ background-color: {tokens.accent_soft}; color: {tokens.accent_text}; border: 1px solid {tokens.card_border}; border-radius: 2px; padding: 4px 11px; font-size: 12px; font-weight: 600; }}
 QLabel#MacModePill {{ background-color: {tokens.accent_soft}; color: {tokens.accent_text}; border: none; border-radius: 11px; padding: 4px 11px; font-size: 11.5px; font-weight: 600; }}
-QLabel#AdminOkPill {{ background-color: {"rgba(48,209,88,0.16)" if tokens.is_dark else "rgba(22,163,74,0.14)"}; color: {tokens.success if tokens.is_dark else "#15803D"}; border: none; border-radius: {11 if tokens.is_glass else 12}px; padding: 4px 10px; font-size: {11.5 if tokens.is_glass else 12}px; font-weight: 600; }}
-QPushButton#AdminWarnPill {{ background-color: {"rgba(255,159,10,0.16)" if tokens.is_dark else ("rgba(217,119,6,0.18)" if (tokens.is_glass and tokens.glass_variant == "clear") else "rgba(217,119,6,0.13)")}; color: {tokens.warning if tokens.is_dark else "#92400E"}; border: 1px solid {"rgba(255,159,10,0.35)" if tokens.is_dark else ("rgba(180,83,9,0.40)" if (tokens.is_glass and tokens.glass_variant == "clear") else "rgba(180,83,9,0.28)")}; border-radius: {11 if tokens.is_glass else 12}px; padding: 4px 10px; font-size: {11.5 if tokens.is_glass else 12}px; font-weight: 600; }}
+QLabel#AdminOkPill {{ background-color: {"rgba(48,209,88,0.16)" if tokens.is_dark else "rgba(22,163,74,0.14)"}; color: {tokens.success if tokens.is_dark else "#15803D"}; border: none; border-radius: {11 if tokens.is_glass else 2}px; padding: 4px 10px; font-size: {11.5 if tokens.is_glass else 12}px; font-weight: 600; }}
+QPushButton#AdminWarnPill {{ background-color: {"rgba(255,159,10,0.16)" if tokens.is_dark else ("rgba(217,119,6,0.18)" if (tokens.is_glass and tokens.glass_variant == "clear") else "rgba(217,119,6,0.13)")}; color: {tokens.warning if tokens.is_dark else "#92400E"}; border: 1px solid {"rgba(255,159,10,0.35)" if tokens.is_dark else ("rgba(180,83,9,0.40)" if (tokens.is_glass and tokens.glass_variant == "clear") else "rgba(180,83,9,0.28)")}; border-radius: {11 if tokens.is_glass else 2}px; padding: 4px 10px; font-size: {11.5 if tokens.is_glass else 12}px; font-weight: 600; }}
 QLabel#AppearanceSummary {{ color: {tokens.accent_text}; font-weight: 600; font-size: 12px; }}
 QPushButton#SegBtn {{
     border: 1px solid transparent;
-    border-radius: 6px;
+    border-radius: {6 if tokens.is_glass else 1}px;
     padding: 5px 12px;
     color: {"#303034" if (tokens.is_glass and not tokens.is_dark) else tokens.text_secondary};
     background: transparent;
@@ -317,7 +328,7 @@ QComboBox QAbstractItemView {{
     background-color: {popup_bg};
     color: {tokens.text_primary};
     border: 1px solid {tokens.separator};
-    border-radius: 8px;
+    border-radius: {8 if tokens.is_glass else 0}px;
     selection-background-color: {tokens.accent};
     selection-color: #FFFFFF;
 }}
@@ -345,7 +356,7 @@ QPlainTextEdit#LogConsole {{
     background-color: {tokens.log_bg};
     color: {tokens.text_primary};
     border: {log_border};
-    border-radius: 10px;
+    border-radius: {10 if tokens.is_glass else 0}px;
     font-family: "Cascadia Mono", "Consolas", monospace;
     font-size: 12px;
     padding: 10px;
@@ -354,16 +365,45 @@ QMenu {{
     background-color: {popup_bg};
     color: {tokens.text_primary};
     border: 1px solid {tokens.separator};
-    border-radius: 10px;
+    border-radius: {10 if tokens.is_glass else 0}px;
     padding: 4px;
 }}
 QMenu::item {{
     padding: 6px 18px;
-    border-radius: 6px;
+    border-radius: {6 if tokens.is_glass else 0}px;
 }}
 QMenu::item:selected {{
     background-color: {tokens.accent};
     color: #FFFFFF;
+}}
+QMenu::separator {{
+    height: 1px;
+    background: {tokens.separator};
+    margin: {("5px 10px" if tokens.is_glass else "4px 8px")};
+}}
+QMenu#TrayMenu {{
+    background: transparent;
+    border: none;
+    padding: {("6px" if tokens.is_glass else "5px 1px")};
+}}
+QMenu#TrayMenu::item {{
+    padding: {("6px 24px 6px 10px" if tokens.is_glass else "7px 26px 7px 12px")};
+    margin: {("1px 0px" if tokens.is_glass else "0px")};
+    border-radius: {6 if tokens.is_glass else 0}px;
+    border-left: {("none" if tokens.is_glass else "3px solid transparent")};
+}}
+QMenu#TrayMenu::item:selected {{
+    background-color: {tokens.accent};
+    color: #FFFFFF;
+    border-left: {("none" if tokens.is_glass else f"3px solid {'#7DD3FC' if tokens.is_dark else '#0369A1'}")};
+}}
+QMenu#TrayMenu::icon {{
+    padding-left: {("6px" if tokens.is_glass else "8px")};
+}}
+QMenu#TrayMenu::separator {{
+    height: 1px;
+    background: {tokens.separator};
+    margin: {("5px 10px" if tokens.is_glass else "4px 10px")};
 }}
 """
     _QSS_CACHE[qss_key] = qss

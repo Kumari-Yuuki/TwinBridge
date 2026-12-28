@@ -137,26 +137,6 @@ def env_int(
     return val
 
 
-def env_float(
-    name: str,
-    default: float,
-    lo: Optional[float] = None,
-    hi: Optional[float] = None,
-) -> float:
-    raw = os.environ.get(name)
-    if raw is None or not raw.strip():
-        return default
-    try:
-        val = float(raw.strip())
-    except ValueError:
-        return default
-    if lo is not None:
-        val = max(lo, val)
-    if hi is not None:
-        val = min(hi, val)
-    return val
-
-
 def env_bool(name: str, default: bool = False) -> bool:
     raw = os.environ.get(name)
     if raw is None or not raw.strip():

@@ -74,6 +74,82 @@ def make_nav_icon(kind: str, color: QColor, size: int = 18) -> QIcon:
     return icon
 
 
+def _draw_menu_glyph_pixmap(kind: str, color: QColor, size: int) -> QPixmap:
+    dpr = 2
+    pm = QPixmap(size * dpr, size * dpr)
+    pm.fill(Qt.GlobalColor.transparent)
+    if kind == "blank":
+        pm.setDevicePixelRatio(dpr)
+        return pm
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    p.scale(dpr, dpr)
+    k = float(size) / 16.0
+    p.setBrush(Qt.BrushStyle.NoBrush)
+
+    if kind == "check":
+        pen = QPen(color, 1.8 * k, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
+        p.setPen(pen)
+        p.drawLine(QPointF(3.2 * k, 8.2 * k), QPointF(6.5 * k, 11.4 * k))
+        p.drawLine(QPointF(6.5 * k, 11.4 * k), QPointF(12.8 * k, 4.8 * k))
+    elif kind == "window":
+        pen = QPen(color, 1.4 * k, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
+        p.setPen(pen)
+        p.drawRect(QRectF(2.2 * k, 2.8 * k, 11.6 * k, 10.4 * k))
+        p.drawLine(QPointF(2.2 * k, 5.8 * k), QPointF(13.8 * k, 5.8 * k))
+    elif kind == "rumble":
+        pen = QPen(color, 1.5 * k, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
+        p.setPen(pen)
+        for bx, y0, y1 in (
+            (2.6, 7.8, 8.2),
+            (5.3, 5.2, 10.8),
+            (8.0, 2.8, 13.2),
+            (10.7, 5.2, 10.8),
+            (13.4, 7.8, 8.2),
+        ):
+            p.drawLine(QPointF(bx * k, y0 * k), QPointF(bx * k, y1 * k))
+    elif kind == "power":
+        pen = QPen(color, 1.5 * k, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
+        p.setPen(pen)
+        p.drawArc(QRectF(3.0 * k, 3.4 * k, 10.0 * k, 10.0 * k), 135 * 16, 270 * 16)
+        p.drawLine(QPointF(8.0 * k, 2.2 * k), QPointF(8.0 * k, 7.6 * k))
+
+    p.end()
+    pm.setDevicePixelRatio(dpr)
+    return pm
+
+
+def make_menu_icon(
+    kind: str,
+    normal_color: QColor,
+    active_color: QColor | None = None,
+    size: int = 16,
+) -> QIcon:
+    """Memoized 16px vector icon for tray menus with crisp white hover/selected variant."""
+    active_col = active_color if active_color is not None else QColor("#FFFFFF")
+    key = (
+        "menu",
+        kind,
+        normal_color.name(QColor.NameFormat.HexArgb),
+        active_col.name(QColor.NameFormat.HexArgb),
+        size,
+    )
+    cached = _ICON_CACHE.get(key)
+    if cached is not None:
+        return cached
+
+    icon = QIcon()
+    pm_norm = _draw_menu_glyph_pixmap(kind, normal_color, size)
+    icon.addPixmap(pm_norm, QIcon.Mode.Normal, QIcon.State.Off)
+    if kind == "blank":
+        icon.addPixmap(pm_norm, QIcon.Mode.Active, QIcon.State.Off)
+        icon.addPixmap(pm_norm, QIcon.Mode.Selected, QIcon.State.Off)
+    else:
+        pm_act = _draw_menu_glyph_pixmap(kind, active_col, size)
+        icon.addPixmap(pm_act, QIcon.Mode.Active, QIcon.State.Off)
+        icon.addPixmap(pm_act, QIcon.Mode.Selected, QIcon.State.Off)
+    _ICON_CACHE[key] = icon
+    return icon
 
 
 def _rounded_shell_path(x: float, y: float, w: float, h: float, r_tl: float, r_tr: float, r_br: float, r_bl: float) -> QPainterPath:

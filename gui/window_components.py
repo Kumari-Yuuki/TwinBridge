@@ -26,7 +26,6 @@ from core.runtime_paths import is_frozen
 from .theme import (
     ThemeTokens,
     _lerp_color,
-    _parse_color,
     get_theme_tokens,
     paint_grouped_card,
 )
@@ -53,6 +52,11 @@ def _relaunch_as_admin() -> None:
     if rc > 32:
         app = QApplication.instance()
         if app is not None:
+            for w in app.topLevelWidgets():
+                quit_fn = getattr(w, "quit_safely", None)
+                if callable(quit_fn):
+                    quit_fn()
+                    return
             app.quit()
 
 
@@ -68,6 +72,8 @@ class _CrossfadeOverlay(QWidget):
         self._progress: float = 0.0
         self._slide_px: float = 0.0
         self._hidden_widget: Optional[QWidget] = None
+        self._bg_color: Optional[QColor] = None
+        self._opaque_crossfade: bool = False
 
         self._anim = QVariantAnimation(self)
         self._anim.setDuration(170)
@@ -104,6 +110,8 @@ class _CrossfadeOverlay(QWidget):
         duration_ms: int = 170,
         slide_px: float = 0.0,
         hide_widget: Optional[QWidget] = None,
+        bg_color: Optional[QColor] = None,
+        opaque_crossfade: bool = False,
     ) -> None:
         self._anim.stop()
         self._restore_hidden()
@@ -112,6 +120,8 @@ class _CrossfadeOverlay(QWidget):
         self._progress = 0.0
         self._slide_px = float(slide_px)
         self._hidden_widget = hide_widget
+        self._bg_color = bg_color
+        self._opaque_crossfade = bool(opaque_crossfade)
         if self._hidden_widget is not None:
             self._hidden_widget.hide()
         self.setGeometry(rect)
@@ -124,23 +134,37 @@ class _CrossfadeOverlay(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
         t = self._progress
-        if self._old_pm is not None:
-            p.setOpacity(max(0.0, 1.0 - t))
-            dy_old = -self._slide_px * 0.55 * t if self._slide_px else 0.0
-            p.drawPixmap(QPointF(0.0, dy_old), self._old_pm)
-        if self._new_pm is not None:
-            p.setOpacity(min(1.0, t))
-            dy_new = self._slide_px * (1.0 - t) if self._slide_px else 0.0
-            p.drawPixmap(QPointF(0.0, dy_new), self._new_pm)
+        if self._bg_color is not None:
+            p.fillRect(self.rect(), self._bg_color)
+        if self._opaque_crossfade:
+            if self._old_pm is not None:
+                p.setOpacity(1.0)
+                p.drawPixmap(QPointF(0.0, 0.0), self._old_pm)
+            if self._new_pm is not None:
+                p.setOpacity(min(1.0, max(0.0, t)))
+                p.drawPixmap(QPointF(0.0, 0.0), self._new_pm)
+        else:
+            if self._old_pm is not None:
+                p.setOpacity(max(0.0, 1.0 - t))
+                dy_old = -self._slide_px * 0.55 * t if self._slide_px else 0.0
+                p.drawPixmap(QPointF(0.0, dy_old), self._old_pm)
+            if self._new_pm is not None:
+                p.setOpacity(min(1.0, t))
+                dy_new = self._slide_px * (1.0 - t) if self._slide_px else 0.0
+                p.drawPixmap(QPointF(0.0, dy_new), self._new_pm)
         p.end()
 
 
-def _render_widget_layer(widget: QWidget, flags=QWidget.RenderFlag.DrawChildren) -> QPixmap:
+def _render_widget_layer(
+    widget: QWidget,
+    flags=QWidget.RenderFlag.DrawChildren,
+    bg_color: Optional[QColor] = None,
+) -> QPixmap:
     w, h = max(1, widget.width()), max(1, widget.height())
     dpr = max(1.0, float(widget.devicePixelRatioF()))
     pm = QPixmap(int(round(w * dpr)), int(round(h * dpr)))
     pm.setDevicePixelRatio(dpr)
-    pm.fill(Qt.GlobalColor.transparent)
+    pm.fill(bg_color if bg_color is not None else Qt.GlobalColor.transparent)
     widget.render(pm, flags=flags)
     return pm
 
@@ -386,23 +410,24 @@ class _SideStatusCard(QFrame):
             self._last_pill_key = pill_key
             ok_fg = "#15803D" if (t.is_glass and not t.is_dark) else t.success
             warn_fg = "#92400E" if (t.is_glass and not t.is_dark) else t.warning
+            pill_r = 10 if t.is_glass else 2
             if state_kind == "connected":
                 self.pill.setText("● 已连接")
                 bg = "rgba(48,209,88,0.16)" if t.is_dark else "rgba(22,163,74,0.13)"
                 self.pill.setStyleSheet(
-                    f"background-color: {bg}; color: {ok_fg}; border: none; border-radius: 10px; padding: 3px 10px; font-size: 11px; font-weight: 600;"
+                    f"background-color: {bg}; color: {ok_fg}; border: none; border-radius: {pill_r}px; padding: 3px 10px; font-size: 11px; font-weight: 600;"
                 )
             elif state_kind == "connecting":
                 self.pill.setText("◐ 握手中...")
                 bg = "rgba(255,159,10,0.16)" if t.is_dark else "rgba(217,119,6,0.13)"
                 self.pill.setStyleSheet(
-                    f"background-color: {bg}; color: {warn_fg}; border: none; border-radius: 10px; padding: 3px 10px; font-size: 11px; font-weight: 600;"
+                    f"background-color: {bg}; color: {warn_fg}; border: none; border-radius: {pill_r}px; padding: 3px 10px; font-size: 11px; font-weight: 600;"
                 )
             else:
                 self.pill.setText("○ 等待唤醒")
                 bg = "rgba(120,120,128,0.16)" if t.is_glass else t.bg_inset
                 self.pill.setStyleSheet(
-                    f"background-color: {bg}; color: {t.text_secondary}; border: none; border-radius: 10px; padding: 3px 10px; font-size: 11px; font-weight: 600;"
+                    f"background-color: {bg}; color: {t.text_secondary}; border: none; border-radius: {pill_r}px; padding: 3px 10px; font-size: 11px; font-weight: 600;"
                 )
 
         addr = st.address or "--"

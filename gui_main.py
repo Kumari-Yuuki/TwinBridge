@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import atexit
 import ctypes
 import json
 import sys
@@ -20,7 +21,8 @@ def _set_win_process_hints() -> None:
     if sys.platform != "win32":
         return
     try:
-        ctypes.windll.winmm.timeBeginPeriod(1)
+        if ctypes.windll.winmm.timeBeginPeriod(1) == 0:
+            atexit.register(ctypes.windll.winmm.timeEndPeriod, 1)
     except Exception:
         pass
     try:

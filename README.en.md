@@ -24,6 +24,7 @@ Native Windows 10/11 Bluetooth LE bridge for Nintendo Switch 2 Joy-Con 2 (L/R) a
 [Hotkeys](#hotkeys) •
 [Advanced](#advanced) •
 [FAQ](#faq) •
+[Support](#sponsor) •
 [License & Disclaimer](#license)
 
 </div>
@@ -338,6 +339,36 @@ Software `GL / GR` remapping only applies to controllers that emit independent b
 Relaunch TwinBridge as Administrator, open tab 6 (**Diagnostics & Logs**), and use the virtual device cleanup button to remove any lingering `VID 057E / PID 2006·2007` PnP nodes.
 
 </details>
+
+---
+
+<a id="sponsor"></a>
+## ☕ Support & Sponsorship
+
+TwinBridge is free and open-source software licensed under **GPL-3.0**, maintained in spare time. If it saves you time pairing split controllers on Windows, consider leaving a ⭐ **Star** or supporting ongoing development:
+
+- **International · Ko-fi**: [https://ko-fi.com/kumariyuuki](https://ko-fi.com/kumariyuuki)
+
+<details>
+<summary><b>WeChat Pay / Alipay QR Codes</b></summary>
+<br/>
+<div align="center">
+<table>
+  <tr>
+    <td align="center">
+      <img src="https://cdn.jsdelivr.net/gh/Kumari-Yuuki/TwinBridge@main/assets/sponsor-wechat.png" width="200" alt="WeChat Pay QR" /><br/>
+      <sub><b>WeChat Pay</b></sub>
+    </td>
+    <td align="center">
+      <img src="https://cdn.jsdelivr.net/gh/Kumari-Yuuki/TwinBridge@main/assets/sponsor-alipay.png" width="200" alt="Alipay QR" /><br/>
+      <sub><b>Alipay</b></sub>
+    </td>
+  </tr>
+</table>
+</div>
+</details>
+
+> Sponsorship is entirely voluntary and comes with no commercial obligations; all features of TwinBridge remain free under GPL-3.0.
 
 ---
 

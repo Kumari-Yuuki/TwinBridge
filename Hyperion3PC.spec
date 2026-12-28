@@ -7,6 +7,10 @@ hiddenimports = []
 
 # ViGEmBus ViGEmClient.dll & data inside vgamepad
 datas += collect_data_files("vgamepad")
+datas += [
+    ("assets/sponsor-wechat.png", "assets"),
+    ("assets/sponsor-alipay.png", "assets"),
+]
 binaries += collect_dynamic_libs("vgamepad")
 hiddenimports += collect_submodules("vgamepad")
 

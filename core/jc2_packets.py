@@ -101,12 +101,18 @@ def clamp16(v: int) -> int:
     return int(v)
 
 
-def unpack_stick_12bit(data: bytes) -> tuple[int, int]:
+_STRUCT_ACCEL = struct.Struct("<iii")
+_STRUCT_MOUSE = struct.Struct("<hhB")
+_STRUCT_MOUSE_05 = struct.Struct("<4H")
+_STRUCT_IMU3 = struct.Struct("<3h")
+
+
+def unpack_stick_12bit(data: bytes | bytearray | memoryview, offset: int = 0) -> tuple[int, int]:
     """Decode Switch 2 packed 12-bit stick (3 bytes -> x, y in 0..4095)."""
-    if len(data) < 3:
+    if len(data) < offset + 3:
         return 2048, 2048
-    x = data[0] | ((data[1] & 0x0F) << 8)
-    y = (data[1] >> 4) | (data[2] << 4)
+    x = data[offset] | ((data[offset + 1] & 0x0F) << 8)
+    y = (data[offset + 1] >> 4) | (data[offset + 2] << 4)
     return x, y
 
 
@@ -130,27 +136,28 @@ class QuatMotionDecoder:
     def reset(self) -> None:
         self.last_quat = None
 
-    def decode(self, motion_bytes: bytes) -> tuple[bool, tuple[int, int, int, int, int, int]]:
-        if len(motion_bytes) < 30:
+    def decode(self, motion_bytes: bytes | bytearray | memoryview, offset: int = 0) -> tuple[bool, tuple[int, int, int, int, int, int]]:
+        if len(motion_bytes) < offset + 30:
             return False, (0, 0, 4096, 0, 0, 0)
 
         m = motion_bytes
-        delta = (m[1] >> 4) | (m[2] << 4)
+        o = offset
+        delta = (m[o + 1] >> 4) | (m[o + 2] << 4)
 
         # 32-bit Q16 signed accelerometer -> 16-bit JC2 raw (4096 LSB/g)
-        a0, a1, a2 = struct.unpack_from("<iii", m, 0x10)
+        a0, a1, a2 = _STRUCT_ACCEL.unpack_from(m, o + 0x10)
         raw_ax = clamp16(round(a0 / 65536.0))
         raw_ay = clamp16(round(a1 / 65536.0))
         raw_az = clamp16(round(a2 / 65536.0))
 
         # Packed 25-bit quaternion components
-        qi = m[4] & 3
+        qi = m[o + 4] & 3
         sw = self._QUAT_SWIZ[qi]
         q = [0.0, 0.0, 0.0, 0.0]
         q[sw[0]] = float(0x1FFFFFF)
-        q[sw[1]] = float((m[5] >> 1) | (m[6] << 7) | (m[7] << 15) | ((m[8] & 0x03) << 23))
-        q[sw[2]] = float(m[9] | (m[10] << 8) | (m[11] << 16) | ((m[12] & 0x01) << 24))
-        q[sw[3]] = float((m[12] >> 7) | (m[13] << 1) | (m[14] << 9) | (m[15] << 17))
+        q[sw[1]] = float((m[o + 5] >> 1) | (m[o + 6] << 7) | (m[o + 7] << 15) | ((m[o + 8] & 0x03) << 23))
+        q[sw[2]] = float(m[o + 9] | (m[o + 10] << 8) | (m[o + 11] << 16) | ((m[o + 12] & 0x01) << 24))
+        q[sw[3]] = float((m[o + 12] >> 7) | (m[o + 13] << 1) | (m[o + 14] << 9) | (m[o + 15] << 17))
 
         for idx in range(4):
             q[idx] = q[idx] / float(0x1FFFFFF) * 2.0 - 1.0
@@ -206,11 +213,11 @@ class QuatMotionDecoder:
 
 
 def _decode_power_byte(power: int) -> tuple[int, bool]:
-    charging = bool(power & 0x02)
+    # Bit 0 (0x01) = external power (USB-C plugged in / full on charger); Bit 1 (0x02) = active charging
+    charging = bool(power & 0x03)
+    # Bits [2:5] = battery level (0..8 spans 0%..100% on Switch 4-bar scale; official max 9 clamps to 100%)
     level = (power >> 2) & 0x0F
-    if level > 9:
-        level = 9
-    battery_pct = min(100, round(level * 100 / 9))
+    battery_pct = min(100, (level * 100 + 4) // 8)
     return battery_pct, charging
 
 
@@ -235,11 +242,11 @@ def parse_report_07_left(data: bytes, motion_dec: Optional[QuatMotionDecoder] = 
     if b1 & 0x40: btns |= Ns2Bit.SR_L
     if b1 & 0x80: btns |= Ns2Bit.SL_L
 
-    raw_x, raw_y = unpack_stick_12bit(data[5:8])
+    raw_x, raw_y = unpack_stick_12bit(data, 5)
 
     mouse_dx, mouse_dy, mouse_lift = 0, 0, 0
     if len(data) >= 14:
-        dx, dy, lift = struct.unpack_from("<hhB", data, 9)
+        dx, dy, lift = _STRUCT_MOUSE.unpack_from(data, 9)
         if abs(dx) <= 2048 and abs(dy) <= 2048:
             mouse_dx, mouse_dy = dx, dy
         mouse_lift = lift
@@ -247,7 +254,7 @@ def parse_report_07_left(data: bytes, motion_dec: Optional[QuatMotionDecoder] = 
     has_imu = False
     imu_raw = (0, 0, 4096, 0, 0, 0)
     if motion_dec is not None and len(data) >= 15 + 30 and data[0x0E] == 30:
-        has_imu, imu_raw = motion_dec.decode(data[0x0F : 0x0F + 30])
+        has_imu, imu_raw = motion_dec.decode(data, 0x0F)
 
     return ParsedSideFrame(
         side="L",
@@ -287,11 +294,11 @@ def parse_report_08_right(data: bytes, motion_dec: Optional[QuatMotionDecoder] =
     if b1 & 0x40: btns |= Ns2Bit.SR_R
     if b1 & 0x80: btns |= Ns2Bit.SL_R
 
-    raw_x, raw_y = unpack_stick_12bit(data[5:8])
+    raw_x, raw_y = unpack_stick_12bit(data, 5)
 
     mouse_dx, mouse_dy, mouse_lift = 0, 0, 0
     if len(data) >= 14:
-        dx, dy, lift = struct.unpack_from("<hhB", data, 9)
+        dx, dy, lift = _STRUCT_MOUSE.unpack_from(data, 9)
         if abs(dx) <= 2048 and abs(dy) <= 2048:
             mouse_dx, mouse_dy = dx, dy
         mouse_lift = lift
@@ -299,7 +306,7 @@ def parse_report_08_right(data: bytes, motion_dec: Optional[QuatMotionDecoder] =
     has_imu = False
     imu_raw = (0, 0, 4096, 0, 0, 0)
     if motion_dec is not None and len(data) >= 16 + 30 and data[0x0F] == 30:
-        has_imu, imu_raw = motion_dec.decode(data[0x10 : 0x10 + 30])
+        has_imu, imu_raw = motion_dec.decode(data, 0x10)
 
     return ParsedSideFrame(
         side="R",
@@ -371,14 +378,14 @@ def parse_report_05(
         if b5 & 0x04: btns |= Ns2Bit.RS
         if b5 & 0x10: btns |= Ns2Bit.HOME
         if b5 & 0x40: btns |= Ns2Bit.C
-        raw_x, raw_y = unpack_stick_12bit(data[13:16])
+        raw_x, raw_y = unpack_stick_12bit(data, 13)
 
     if b7 & 0x02: btns |= Ns2Bit.GL
     if b7 & 0x01: btns |= Ns2Bit.GR
 
     mouse_dx, mouse_dy, mouse_lift = 0, 0, 0
     if len(data) >= 24:
-        mx, my, rough, dist = struct.unpack_from("<4H", data, 16)
+        mx, my, rough, dist = _STRUCT_MOUSE_05.unpack_from(data, 16)
         if 0 < dist < 1000 and rough < 4000:
             mouse_lift = 0
             if prev_mouse is not None:
@@ -400,8 +407,8 @@ def parse_report_05(
     has_imu = False
     imu_raw = (0, 0, 4096, 0, 0, 0)
     if len(data) >= 0x3C:
-        a = struct.unpack_from("<3h", data, 0x30)
-        g = struct.unpack_from("<3h", data, 0x36)
+        a = _STRUCT_IMU3.unpack_from(data, 0x30)
+        g = _STRUCT_IMU3.unpack_from(data, 0x36)
         imu_raw = (a[0], a[1], a[2], g[0], g[1], g[2])
         has_imu = any(v != 0 for v in imu_raw)
 

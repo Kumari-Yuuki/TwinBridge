@@ -24,6 +24,7 @@
 [快捷操作](#hotkeys) •
 [进阶指南](#advanced) •
 [常见问题](#faq) •
+[支持项目](#sponsor) •
 [免责声明](#license)
 
 </div>
@@ -338,6 +339,37 @@ TwinBridge/
 重新以管理员身份打开 TwinBridge，在第 6 页 **「系统诊断与日志」** 中点击清理残留虚拟设备按钮即可移除残留的 `VID 057E / PID 2006·2007` 虚拟节点。
 
 </details>
+
+---
+
+<a id="sponsor"></a>
+## ☕ 支持与赞赏
+
+TwinBridge 基于 **GPL-3.0** 协议完全免费开源，由作者利用业余时间持续维护。如果它帮你解决了 Windows 上连接分体手柄的麻烦，欢迎给项目点一个 ⭐ **Star**，或通过以下渠道自愿赞赏支持后续开发：
+
+<!-- Ko-fi & domestic QR sponsorship -->
+- **海外 / 国际用户 · Ko-fi**：[https://ko-fi.com/kumariyuuki](https://ko-fi.com/kumariyuuki)
+
+<details>
+<summary><b>点击展开微信支付 / 支付宝赞赏码</b></summary>
+<br/>
+<div align="center">
+<table>
+  <tr>
+    <td align="center">
+      <img src="https://cdn.jsdelivr.net/gh/Kumari-Yuuki/TwinBridge@main/assets/sponsor-wechat.png" width="200" alt="微信支付赞赏码" /><br/>
+      <sub><b>微信支付</b></sub>
+    </td>
+    <td align="center">
+      <img src="https://cdn.jsdelivr.net/gh/Kumari-Yuuki/TwinBridge@main/assets/sponsor-alipay.png" width="200" alt="支付宝赞赏码" /><br/>
+      <sub><b>支付宝</b></sub>
+    </td>
+  </tr>
+</table>
+</div>
+</details>
+
+> 赞赏纯属自愿，不附带额外商业承诺或专有授权，TwinBridge 的全部功能始终按 GPL-3.0 免费开放。
 
 ---
 

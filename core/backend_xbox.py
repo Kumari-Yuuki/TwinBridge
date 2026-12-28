@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import math
+import threading
 import time
 from dataclasses import dataclass
 from enum import IntFlag
@@ -242,9 +243,10 @@ class XboxBackend:
         self.optical_mouse_active = bool(optical_mouse)
 
         self.states: dict[str, _XboxSideState] = {"L": _XboxSideState(), "R": _XboxSideState()}
-        self.clients: dict[str, object] = {}
+        self._state_lock = threading.RLock()
         self.loop: Optional[asyncio.AbstractEventLoop] = None
         self._ticker_task: Optional[asyncio.Task] = None
+        self._turbo_event: Optional[asyncio.Event] = None
         self._stop = False
         self._last_debug = ""
         self._last_report_sig: Optional[tuple] = None
@@ -257,11 +259,16 @@ class XboxBackend:
         self._gyro_offset_x = 0.0
         self._gyro_offset_y = 0.0
 
-        if self.enable_rumble:
+        try:
             self.gamepad.register_notification(callback_function=self._on_xbox_rumble)
+        except Exception:
+            pass
 
     def _on_xbox_rumble(self, client, target, large_motor: int, small_motor: int, led_number: int, user_data) -> None:
-        subs = self.rumble_synth.synthesize(large_motor, small_motor)
+        if not self.enable_rumble:
+            return
+        with self._state_lock:
+            subs = self.rumble_synth.synthesize(large_motor, small_motor)
         for side, (s0, s1, s2) in subs.items():
             key = "left" if side == "L" else "right"
             get_sender(key).feed_subframes(s0, s1, s2, hold_s=2.5)
@@ -283,28 +290,62 @@ class XboxBackend:
             s0, s1, s2 = cues[0]
             get_sender(key).feed_subframes(s0, s1, s2, hold_s=0.08 * len(cues))
 
+    def _is_turbo_held(self) -> bool:
+        L = self.states["L"]
+        R = self.states["R"]
+        return self.sr_turbo and bool(
+            (L.connected and (L.buttons & Ns2Bit.SR_L)) or (R.connected and (R.buttons & Ns2Bit.SR_R))
+        )
+
+    def _notify_turbo_event(self) -> None:
+        ev = self._turbo_event
+        loop = self.loop
+        if ev is None or loop is None or loop.is_closed():
+            return
+        try:
+            running = asyncio.get_running_loop()
+        except RuntimeError:
+            running = None
+        if running is loop:
+            ev.set()
+        else:
+            try:
+                loop.call_soon_threadsafe(ev.set)
+            except RuntimeError:
+                pass
+
     async def _ticker_loop(self) -> None:
+        ev = self._turbo_event
+        if ev is None:
+            ev = asyncio.Event()
+            self._turbo_event = ev
         while not self._stop:
-            await asyncio.sleep(0.01)
-            L = self.states["L"]
-            R = self.states["R"]
-            turbo_held = self.sr_turbo and bool(
-                (L.connected and (L.buttons & Ns2Bit.SR_L)) or (R.connected and (R.buttons & Ns2Bit.SR_R))
-            )
-            if turbo_held:
-                self._update_gamepad()
+            with self._state_lock:
+                turbo_held = self._is_turbo_held()
+            if not turbo_held:
+                ev.clear()
+                await ev.wait()
+                continue
+            await asyncio.sleep(self.TURBO_HALF_PERIOD_S)
+            if self._stop:
+                break
+            with self._state_lock:
+                if self._is_turbo_held():
+                    self._update_gamepad()
 
     def _ensure_ticker(self) -> None:
         if self._stop or self.loop is None or self.loop.is_closed():
             return
+        if self._turbo_event is None:
+            self._turbo_event = asyncio.Event()
         if self._ticker_task is None or self._ticker_task.done():
             self._ticker_task = self.loop.create_task(self._ticker_loop())
 
     def on_connect(self, side: str, client, loop: asyncio.AbstractEventLoop, _addr: str) -> None:
-        self.loop = loop
-        self.clients[side] = client
-        self.calibrator.reset_side(side)
-        self.states[side] = _XboxSideState(connected=True)
+        with self._state_lock:
+            self.loop = loop
+            self.calibrator.reset_side(side)
+            self.states[side] = _XboxSideState(connected=True)
         if self.enable_rumble:
             attach_client("left" if side == "L" else "right", client, loop)
         if not loop.is_closed():
@@ -319,84 +360,97 @@ class XboxBackend:
 
     def on_disconnect(self, side: str, _addr: str) -> None:
         detach_client("left" if side == "L" else "right")
-        self.clients.pop(side, None)
-        self.calibrator.reset_side(side)
-        self.states[side] = _XboxSideState()
-        if side == "R":
-            self.gyro.reset()
-            self._gyro_offset_x = 0.0
-            self._gyro_offset_y = 0.0
-            self.win_input.reset()
-        self._update_gamepad()
+        with self._state_lock:
+            self.calibrator.reset_side(side)
+            self.states[side] = _XboxSideState()
+            if side == "R":
+                self.gyro.reset()
+                self._gyro_offset_x = 0.0
+                self._gyro_offset_y = 0.0
+                self.win_input.reset()
+            self._update_gamepad()
+        self._notify_turbo_event()
 
     def on_frame(self, frame: ParsedSideFrame, now: Optional[float] = None) -> None:
         side = frame.side
-        st = self.states[side]
-        st.connected = True
-        st.buttons = int(frame.buttons)
-        st.raw_x = frame.raw_x
-        st.raw_y = frame.raw_y
-        st.stick_x, st.stick_y = self.calibrator.normalize(side, frame.raw_x, frame.raw_y)
-        st.mouse_dx = frame.mouse_dx
-        st.mouse_dy = frame.mouse_dy
-        st.mouse_lift = frame.mouse_lift
+        click_cue: Optional[tuple[str, int]] = None
+        log_msg: Optional[str] = None
+        turbo_now = False
+        with self._state_lock:
+            st = self.states[side]
+            st.connected = True
+            st.buttons = int(frame.buttons)
+            st.raw_x = frame.raw_x
+            st.raw_y = frame.raw_y
+            st.stick_x, st.stick_y = self.calibrator.normalize(side, frame.raw_x, frame.raw_y)
+            st.mouse_dx = frame.mouse_dx
+            st.mouse_dy = frame.mouse_dy
+            st.mouse_lift = frame.mouse_lift
 
-        L = self.states["L"]
-        R = self.states["R"]
+            L = self.states["L"]
+            R = self.states["R"]
 
-        # Capture button -> Win32 F12 Steam screenshot
-        cap_now = bool(L.connected and (L.buttons & Ns2Bit.CAPTURE))
-        if cap_now and not self._prev_capture:
-            self.win_input.tap_vk(VK_F12)
-        self._prev_capture = cap_now
+            # Capture button -> Win32 F12 Steam screenshot
+            cap_now = bool(L.connected and (L.buttons & Ns2Bit.CAPTURE))
+            if cap_now and not self._prev_capture:
+                self.win_input.tap_vk(VK_F12)
+            self._prev_capture = cap_now
 
-        # C + R chord toggles Optical Mouse Mode; C alone (on release) cycles Gyro Aim
-        if side == "R":
-            c_now = bool(R.buttons & Ns2Bit.C)
-            r_now = bool(R.buttons & Ns2Bit.R)
-            cr_chord = c_now and r_now
+            # C + R chord toggles Optical Mouse Mode; C alone (on release) cycles Gyro Aim
+            if side == "R":
+                c_now = bool(R.buttons & Ns2Bit.C)
+                r_now = bool(R.buttons & Ns2Bit.R)
+                cr_chord = c_now and r_now
 
-            if cr_chord and not self._prev_cr_chord:
-                self._c_chord_consumed = True
-                self.optical_mouse_active = not self.optical_mouse_active
-                if not self.optical_mouse_active:
-                    self.win_input.reset()
-                self._play_click_cue("R", 2 if self.optical_mouse_active else 1)
-                self._log(f"[Xbox] 光学鼠标模式: {'开启' if self.optical_mouse_active else '关闭'}")
-            self._prev_cr_chord = cr_chord
+                if cr_chord and not self._prev_cr_chord:
+                    self._c_chord_consumed = True
+                    self.optical_mouse_active = not self.optical_mouse_active
+                    if not self.optical_mouse_active:
+                        self.win_input.reset()
+                    click_cue = ("R", 2 if self.optical_mouse_active else 1)
+                    log_msg = f"[Xbox] 光学鼠标模式: {'开启' if self.optical_mouse_active else '关闭'}"
+                self._prev_cr_chord = cr_chord
 
-            if not c_now and self._prev_c:
-                if not self._c_chord_consumed:
-                    new_mode = self.gyro.cycle_mode()
-                    clicks = {"off": 1, "ads": 2, "always": 3}[new_mode]
-                    self._play_click_cue("R", clicks)
-                    self._log(f"[Xbox] 陀螺仪瞄准模式 -> {new_mode}")
-                self._c_chord_consumed = False
-            self._prev_c = c_now
+                if not c_now and self._prev_c:
+                    if not self._c_chord_consumed:
+                        new_mode = self.gyro.cycle_mode()
+                        clicks = {"off": 1, "ads": 2, "always": 3}[new_mode]
+                        click_cue = ("R", clicks)
+                        log_msg = f"[Xbox] 陀螺仪瞄准模式 -> {new_mode}"
+                    self._c_chord_consumed = False
+                self._prev_c = c_now
 
-            if self.optical_mouse_active:
-                if st.mouse_lift == 0 and (st.mouse_dx != 0 or st.mouse_dy != 0):
-                    self.win_input.move_mouse_rel(
-                        st.mouse_dx * self.optical_mouse_sens,
-                        st.mouse_dy * self.optical_mouse_sens,
-                    )
-                self.win_input.set_mouse_button("left", bool(R.buttons & Ns2Bit.R))
-                self.win_input.set_mouse_button("right", bool(R.buttons & Ns2Bit.ZR))
-                self.win_input.set_mouse_button("middle", bool(R.buttons & Ns2Bit.RS))
-                if abs(st.stick_y) > 0.15:
-                    self.win_input.scroll_wheel(st.stick_y * 0.25)
-                self._gyro_offset_x = 0.0
-                self._gyro_offset_y = 0.0
-            elif frame.has_imu:
-                ads_held = bool(L.connected and (L.buttons & Ns2Bit.ZL))
-                paused = bool(R.buttons & Ns2Bit.GR) and self.gyro.mode == "always"
-                gdx, gdy, mdx, mdy = self.gyro.process(frame.imu_raw, ads_held=ads_held, paused=paused, now=now)
-                self._gyro_offset_x = gdx
-                self._gyro_offset_y = gdy
-                if self.gyro.target == "mouse" and (mdx != 0.0 or mdy != 0.0):
-                    self.win_input.move_mouse_rel(mdx, mdy)
+                if self.optical_mouse_active:
+                    if st.mouse_lift == 0 and (st.mouse_dx != 0 or st.mouse_dy != 0):
+                        self.win_input.move_mouse_rel(
+                            st.mouse_dx * self.optical_mouse_sens,
+                            st.mouse_dy * self.optical_mouse_sens,
+                        )
+                    self.win_input.set_mouse_button("left", bool(R.buttons & Ns2Bit.R))
+                    self.win_input.set_mouse_button("right", bool(R.buttons & Ns2Bit.ZR))
+                    self.win_input.set_mouse_button("middle", bool(R.buttons & Ns2Bit.RS))
+                    if abs(st.stick_y) > 0.15:
+                        self.win_input.scroll_wheel(st.stick_y * 0.25)
+                    self._gyro_offset_x = 0.0
+                    self._gyro_offset_y = 0.0
+                elif frame.has_imu:
+                    ads_held = bool(L.connected and (L.buttons & Ns2Bit.ZL))
+                    paused = bool(R.buttons & Ns2Bit.GR) and self.gyro.mode == "always"
+                    gdx, gdy, mdx, mdy = self.gyro.process(frame.imu_raw, ads_held=ads_held, paused=paused, now=now)
+                    self._gyro_offset_x = gdx
+                    self._gyro_offset_y = gdy
+                    if self.gyro.target == "mouse" and (mdx != 0.0 or mdy != 0.0):
+                        self.win_input.move_mouse_rel(mdx, mdy)
 
-        self._update_gamepad(now=now)
+            self._update_gamepad(now=now)
+            turbo_now = self._is_turbo_held()
+
+        if click_cue is not None:
+            self._play_click_cue(click_cue[0], click_cue[1])
+        if log_msg is not None:
+            self._log(log_msg)
+        if turbo_now:
+            self._notify_turbo_event()
 
     def _update_gamepad(self, now: Optional[float] = None) -> None:
         L = self.states["L"]
@@ -505,12 +559,20 @@ class XboxBackend:
 
     def close(self) -> None:
         self._stop = True
+        self._notify_turbo_event()
         if self._ticker_task and not self._ticker_task.done():
             self._ticker_task.cancel()
         stop_all_senders()
         self.win_input.reset()
         try:
-            self.gamepad.reset()
-            self.gamepad.update()
+            unreg = getattr(self.gamepad, "unregister_notification", None)
+            if callable(unreg):
+                unreg()
         except Exception:
             pass
+        with self._state_lock:
+            try:
+                self.gamepad.reset()
+                self.gamepad.update()
+            except Exception:
+                pass
