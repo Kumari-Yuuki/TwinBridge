@@ -59,21 +59,27 @@
   <tr>
     <td align="center" width="50%">
       <img src="https://cdn.jsdelivr.net/gh/Kumari-Yuuki/TwinBridge@main/assets/screenshots/steam_dark_overview.webp" alt="Steam Classic 深色概览页" /><br />
-      <sub><b>Steam Classic（深色）</b> · 概览与虚拟模式热切换</sub>
+      <sub><b>Steam Classic（深色）</b> · 直角化桌面设置风格、电量与充电指示及模式热切换</sub>
     </td>
     <td align="center" width="50%">
       <img src="https://cdn.jsdelivr.net/gh/Kumari-Yuuki/TwinBridge@main/assets/screenshots/lg_dark_overview.webp" alt="Liquid Glass 深色概览页" /><br />
-      <sub><b>Liquid Glass（深色）</b> · 通透毛玻璃悬浮导航与状态卡片</sub>
+      <sub><b>Liquid Glass（深色）</b> · 通透毛玻璃悬浮导航、柔滑高斯阴影与双侧状态面板</sub>
     </td>
   </tr>
   <tr>
     <td align="center" width="50%">
       <img src="https://cdn.jsdelivr.net/gh/Kumari-Yuuki/TwinBridge@main/assets/screenshots/lg_light_overview.webp" alt="Liquid Glass 浅色概览页" /><br />
-      <sub><b>Liquid Glass（浅色）</b> · 明亮桌面材质与双侧状态面板</sub>
+      <sub><b>Liquid Glass（浅色）</b> · 无伪影圆角卡片、柔滑侧栏阴影与明亮桌面材质</sub>
     </td>
     <td align="center" width="50%">
       <img src="https://cdn.jsdelivr.net/gh/Kumari-Yuuki/TwinBridge@main/assets/screenshots/lg_dark_input.webp" alt="按键与输入测试页" /><br />
       <sub><b>按键与输入测试</b> · 实时矢量手柄高亮、摇杆与体感监测</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" colspan="2">
+      <img src="https://cdn.jsdelivr.net/gh/Kumari-Yuuki/TwinBridge@main/assets/screenshots/tray_menu_dual.webp" alt="双皮肤系统托盘菜单" width="860" /><br />
+      <sub><b>双皮肤系统托盘菜单（ThemedTrayMenu）</b> · 随皮肤实时切换 Liquid Glass 圆角毛玻璃（浅 / 深）与 Steam Classic 直角风格</sub>
     </td>
   </tr>
 </table>

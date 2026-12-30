@@ -59,21 +59,27 @@ Native Windows 10/11 Bluetooth LE bridge for Nintendo Switch 2 Joy-Con 2 (L/R) a
   <tr>
     <td align="center" width="50%">
       <img src="https://cdn.jsdelivr.net/gh/Kumari-Yuuki/TwinBridge@main/assets/screenshots/steam_dark_overview.webp" alt="Steam Classic dark overview" /><br />
-      <sub><b>Steam Classic (Dark)</b> · Overview & live backend switching</sub>
+      <sub><b>Steam Classic (Dark)</b> · Right-angled desktop Settings layout, battery/charging telemetry & live switching</sub>
     </td>
     <td align="center" width="50%">
       <img src="https://cdn.jsdelivr.net/gh/Kumari-Yuuki/TwinBridge@main/assets/screenshots/lg_dark_overview.webp" alt="Liquid Glass dark overview" /><br />
-      <sub><b>Liquid Glass (Dark)</b> · Floating translucent rail & status cards</sub>
+      <sub><b>Liquid Glass (Dark)</b> · Translucent floating rail, smooth Gaussian shadow & dual-side telemetry</sub>
     </td>
   </tr>
   <tr>
     <td align="center" width="50%">
       <img src="https://cdn.jsdelivr.net/gh/Kumari-Yuuki/TwinBridge@main/assets/screenshots/lg_light_overview.webp" alt="Liquid Glass light overview" /><br />
-      <sub><b>Liquid Glass (Light)</b> · Bright frosted material & dual-side telemetry</sub>
+      <sub><b>Liquid Glass (Light)</b> · Artifact-free rounded cards, smooth sidebar shadow & bright frosted material</sub>
     </td>
     <td align="center" width="50%">
       <img src="https://cdn.jsdelivr.net/gh/Kumari-Yuuki/TwinBridge@main/assets/screenshots/lg_dark_input.webp" alt="Input tester page" /><br />
       <sub><b>Input Tester</b> · Real-time vector highlighting, sticks & IMU monitor</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" colspan="2">
+      <img src="https://cdn.jsdelivr.net/gh/Kumari-Yuuki/TwinBridge@main/assets/screenshots/tray_menu_dual.webp" alt="Dual-theme system tray menu" width="860" /><br />
+      <sub><b>Dual-Theme System Tray Menu (ThemedTrayMenu)</b> · Tracks active skin between rounded Liquid Glass (Light / Dark) and sharp Steam Classic</sub>
     </td>
   </tr>
 </table>
