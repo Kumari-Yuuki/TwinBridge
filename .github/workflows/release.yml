@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   build-windows-release:
-    name: Build & Publish Hyperion3PC-win-x64.zip
+    name: Build & Publish TwinBridge-win-x64.zip
     runs-on: windows-latest
     timeout-minutes: 20
 
@@ -76,21 +76,21 @@ jobs:
       - name: Verify zip contents and compute SHA-256
         shell: pwsh
         run: |
-          $zip = "dist\Hyperion3PC-win-x64.zip"
+          $zip = "dist\TwinBridge-win-x64.zip"
           if (-not (Test-Path $zip)) { throw "Missing $zip" }
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           $archive = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $zip))
           $names = $archive.Entries | ForEach-Object { $_.FullName }
           $archive.Dispose()
           $required = @(
-            'Hyperion3PC/Hyperion3PC.exe',
-            'Hyperion3PC/.dotnet/dotnet.exe',
-            'Hyperion3PC/hidmaestro_bridge/bin/HmBridge.dll',
-            'Hyperion3PC/hidmaestro_profiles/joycon-l.json',
-            'Hyperion3PC/_internal/assets/sponsor-wechat.png',
-            'Hyperion3PC/_internal/assets/sponsor-alipay.png',
-            'Hyperion3PC/LICENSE',
-            'Hyperion3PC/THIRD_PARTY_NOTICES.md'
+            'TwinBridge/TwinBridge.exe',
+            'TwinBridge/.dotnet/dotnet.exe',
+            'TwinBridge/hidmaestro_bridge/bin/HmBridge.dll',
+            'TwinBridge/hidmaestro_profiles/joycon-l.json',
+            'TwinBridge/_internal/assets/sponsor-wechat.png',
+            'TwinBridge/_internal/assets/sponsor-alipay.png',
+            'TwinBridge/LICENSE',
+            'TwinBridge/THIRD_PARTY_NOTICES.md'
           )
           foreach ($r in $required) {
             if ($names -notcontains $r) { throw "Missing required archive entry: $r" }
@@ -107,5 +107,5 @@ jobs:
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           name: TwinBridge ${{ env.RELEASE_TAG }}
-          files: dist/Hyperion3PC-win-x64.zip
+          files: dist/TwinBridge-win-x64.zip
           generate_release_notes: true
