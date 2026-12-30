@@ -1,4 +1,4 @@
-"""Build standalone Windows Administrator executable dist/Hyperion3PC/Hyperion3PC.exe."""
+"""Build standalone Windows Administrator executable dist/TwinBridge/TwinBridge.exe."""
 
 from __future__ import annotations
 
@@ -26,12 +26,12 @@ def _copy_tree(src: Path, dst: Path) -> None:
 def main() -> int:
     load_dotenv()
 
-    parser = argparse.ArgumentParser(description="Build Hyperion3PC standalone Windows executable")
+    parser = argparse.ArgumentParser(description="Build TwinBridge standalone Windows executable")
     parser.add_argument("--distpath", default=str(ROOT / "dist"), help="PyInstaller 输出目录 (默认 dist/)")
     parser.add_argument("--workpath", default=str(ROOT / "build"), help="PyInstaller 临时构建目录 (默认 build/)")
     parser.add_argument("--skip-dotnet", action="store_true", help="不打包内置 .NET 10 运行时，依赖系统安装的 dotnet")
     parser.add_argument("--dotnet-dir", default=None, help="自定义内置 .NET 运行时目录")
-    parser.add_argument("--zip", action="store_true", help="打包完成后同时生成 Hyperion3PC-win-x64.zip 发行压缩包")
+    parser.add_argument("--zip", action="store_true", help="打包完成后同时生成 TwinBridge-win-x64.zip 发行压缩包")
     args = parser.parse_args()
 
     from PyQt6.QtWidgets import QApplication
@@ -44,10 +44,10 @@ def main() -> int:
     save_app_ico(ico_path)
     print(f"[Build] 生成图标: {ico_path}")
 
-    # 2. Run PyInstaller on Hyperion3PC.spec
+    # 2. Run PyInstaller on TwinBridge.spec
     dist_root = Path(args.distpath).resolve()
     work_root = Path(args.workpath).resolve()
-    spec_path = ROOT / "Hyperion3PC.spec"
+    spec_path = ROOT / "TwinBridge.spec"
     cmd = [
         sys.executable,
         "-m",
@@ -66,10 +66,10 @@ def main() -> int:
         print(f"[Build] PyInstaller 失败，退出码 {proc.returncode}")
         return proc.returncode
 
-    # 3. Copy external runtime dependencies beside Hyperion3PC.exe
-    dist_dir = dist_root / "Hyperion3PC"
-    if not (dist_dir / "Hyperion3PC.exe").exists():
-        print(f"[Build] 未找到输出可执行文件: {dist_dir / 'Hyperion3PC.exe'}")
+    # 3. Copy external runtime dependencies beside TwinBridge.exe
+    dist_dir = dist_root / "TwinBridge"
+    if not (dist_dir / "TwinBridge.exe").exists():
+        print(f"[Build] 未找到输出可执行文件: {dist_dir / 'TwinBridge.exe'}")
         return 1
 
     print("[Build] 复制 HIDMaestro 与 Profiles...")
@@ -93,13 +93,13 @@ def main() -> int:
         else:
             print(
                 f"[Build][警告] 未找到 .NET 运行时目录 ({dotnet_src})，已跳过拷贝；"
-                "生成的 Hyperion3PC.exe 将依赖系统安装的 .NET 10 或 HYPERION_DOTNET_PATH。"
+                "生成的 TwinBridge.exe 将依赖系统安装的 .NET 10 或 HYPERION_DOTNET_PATH。"
             )
 
-    print(f"[Build] 打包完成: {dist_dir / 'Hyperion3PC.exe'}")
+    print(f"[Build] 打包完成: {dist_dir / 'TwinBridge.exe'}")
     if args.zip:
-        archive_base = dist_root / "Hyperion3PC-win-x64"
-        zip_path = Path(shutil.make_archive(str(archive_base), "zip", root_dir=str(dist_root), base_dir="Hyperion3PC"))
+        archive_base = dist_root / "TwinBridge-win-x64"
+        zip_path = Path(shutil.make_archive(str(archive_base), "zip", root_dir=str(dist_root), base_dir="TwinBridge"))
         print(f"[Build] 已生成发行压缩包: {zip_path} ({zip_path.stat().st_size / (1024 * 1024):.1f} MB)")
     return 0
 

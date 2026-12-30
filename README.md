@@ -130,8 +130,8 @@ flowchart LR
 
 > 无需配置 `.env`，无需手动安装 Python、.NET 或额外插件。
 
-1. 前往 GitHub Releases 下载 **`Hyperion3PC-win-x64.zip`** 并完整解压到任意目录。
-2. 双击运行 **`Hyperion3PC.exe`**（按提示授予管理员权限，用于创建虚拟手柄设备）。
+1. 前往 GitHub Releases 下载 **`TwinBridge-win-x64.zip`** 并完整解压到任意目录。
+2. 双击运行 **`TwinBridge.exe`**（按提示授予管理员权限，用于创建虚拟手柄设备）。
 3. 唤醒手柄等待自动连接：
    - **NYXI霓汐星磁Ultra**：轻按左右手柄任意键唤醒即可。
    - **Switch 2 Joy-Con 2**：首次连接长按滑轨内侧 **SYNC 键 3 秒**至跑马灯闪烁；后续轻按任意键重连。
@@ -175,7 +175,7 @@ flowchart LR
 <a id="advanced"></a>
 ## 🛠️ 进阶与开发者指南
 
-> 为兼容既有配置与脚本，内部入口文件名（`hyperion3_pc.py`、`Hyperion3PC.spec`、`Hyperion3PC-win-x64.zip`）与 `HYPERION_*` 环境变量保持不变。
+> 为兼容既有配置与脚本，内部入口文件名（`hyperion3_pc.py`）与 `HYPERION_*` 环境变量保持不变。
 
 <details>
 <summary><b>手动安装与 CLI / GUI 命令行参数</b></summary>
@@ -292,7 +292,7 @@ TwinBridge/
 ├── tests/                      # 协议、GUI 性能与实机验证套件
 ├── pyproject.toml              # PEP 621 项目元数据、Ruff 与 pytest 配置
 ├── gui_main.py / hyperion3_pc.py  # GUI（--smoke-test / --cli）与 CLI 入口
-├── build_exe.py / Hyperion3PC.spec  # PyInstaller 打包脚本（--zip）
+├── build_exe.py / TwinBridge.spec  # PyInstaller 打包脚本（--zip）
 ├── start.bat / start_joycon1.bat / start_xbox.bat  # Windows 一键启动与自举脚本
 ├── CONTRIBUTING.md / SECURITY.md / CHANGELOG.md    # 贡献指南、安全策略与更新日志
 ├── LICENSE / THIRD_PARTY_NOTICES.md                # GPL v3.0 协议与第三方声明

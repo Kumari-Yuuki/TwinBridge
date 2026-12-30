@@ -2,6 +2,10 @@
 chcp 65001 >nul
 cd /d "%~dp0"
 if "%~1"=="" (
+    if exist "dist\TwinBridge\TwinBridge.exe" (
+        start "" "dist\TwinBridge\TwinBridge.exe"
+        exit /b
+    )
     if exist "dist\Hyperion3PC\Hyperion3PC.exe" (
         start "" "dist\Hyperion3PC\Hyperion3PC.exe"
         exit /b

@@ -130,8 +130,8 @@ flowchart LR
 
 > No `.env` file, no Python installation, and no manual .NET runtime setup required.
 
-1. Download **`Hyperion3PC-win-x64.zip`** from GitHub Releases and extract the entire archive to a folder.
-2. Double-click **`Hyperion3PC.exe`** and grant **Administrator** permission (required to create virtual controller devices).
+1. Download **`TwinBridge-win-x64.zip`** from GitHub Releases and extract the entire archive to a folder.
+2. Double-click **`TwinBridge.exe`** and grant **Administrator** permission (required to create virtual controller devices).
 3. Wake your controllers to connect automatically:
    - **NYXI Hyperion 3 Ultra**: Press any button on both sides to wake and auto-connect.
    - **Switch 2 Joy-Con 2**: Hold the **SYNC** button on each inner rail for **3 seconds** on first connection; afterward, press any button to reconnect.
@@ -175,7 +175,7 @@ After downloading or extracting the source code, simply double-click **[start.ba
 <a id="advanced"></a>
 ## 🛠️ Advanced & Developer Guide
 
-> For backward compatibility with existing scripts and configs, internal entry filenames (`hyperion3_pc.py`, `Hyperion3PC.spec`, `Hyperion3PC-win-x64.zip`) and `HYPERION_*` environment variables are preserved.
+> For backward compatibility with existing scripts and configs, internal entry filenames (`hyperion3_pc.py`) and `HYPERION_*` environment variables are preserved.
 
 <details>
 <summary><b>Manual Setup & CLI / GUI Arguments</b></summary>
@@ -292,7 +292,7 @@ TwinBridge/
 ├── tests/                      # Protocol, GUI perf & live hardware verification suites
 ├── pyproject.toml              # PEP 621 metadata, Ruff & pytest configuration
 ├── gui_main.py / hyperion3_pc.py  # GUI (--smoke-test / --cli) & CLI entrypoints
-├── build_exe.py / Hyperion3PC.spec  # PyInstaller build script (--zip)
+├── build_exe.py / TwinBridge.spec  # PyInstaller build script (--zip)
 ├── start.bat / start_joycon1.bat / start_xbox.bat  # Windows bootstrap & quick-launch scripts
 ├── CONTRIBUTING.md / SECURITY.md / CHANGELOG.md    # Community & release docs
 ├── LICENSE / THIRD_PARTY_NOTICES.md                # GPL v3.0 & third-party notices
