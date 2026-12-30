@@ -67,6 +67,10 @@ def make_nav_icon(kind: str, color: QColor, size: int = 18) -> QIcon:
         p.drawLine(QPointF(8.2, 6.2), QPointF(10.0, 12.2))
         p.drawLine(QPointF(10.0, 12.2), QPointF(11.4, 9.2))
         p.drawLine(QPointF(11.4, 9.2), QPointF(13.4, 9.2))
+    elif kind == "globe":
+        p.drawEllipse(QPointF(9.0, 9.0), 6.4, 6.4)
+        p.drawEllipse(QPointF(9.0, 9.0), 2.8, 6.4)
+        p.drawLine(QPointF(2.8, 9.0), QPointF(15.2, 9.0))
     p.end()
     pm.setDevicePixelRatio(dpr)
     icon = QIcon(pm)
@@ -113,6 +117,12 @@ def _draw_menu_glyph_pixmap(kind: str, color: QColor, size: int) -> QPixmap:
         p.setPen(pen)
         p.drawArc(QRectF(3.0 * k, 3.4 * k, 10.0 * k, 10.0 * k), 135 * 16, 270 * 16)
         p.drawLine(QPointF(8.0 * k, 2.2 * k), QPointF(8.0 * k, 7.6 * k))
+    elif kind == "globe":
+        pen = QPen(color, 1.35 * k, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
+        p.setPen(pen)
+        p.drawEllipse(QPointF(8.0 * k, 8.0 * k), 5.6 * k, 5.6 * k)
+        p.drawEllipse(QPointF(8.0 * k, 8.0 * k), 2.4 * k, 5.6 * k)
+        p.drawLine(QPointF(2.6 * k, 8.0 * k), QPointF(13.4 * k, 8.0 * k))
 
     p.end()
     pm.setDevicePixelRatio(dpr)

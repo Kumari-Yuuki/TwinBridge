@@ -45,7 +45,8 @@ Native Windows 10/11 Bluetooth LE bridge for Nintendo Switch 2 Joy-Con 2 (L/R) a
   - **Xbox 360 Pro**: Powered by optional `ViGEmBus`, adding **3-subframe stereo HD Rumble synthesis (`hd_stereo`)**, **2D radial deadzone & curve**, **gyro aiming**, **optical mouse mode**, **`F12` capture**, **`GL/GR` remapping**, and **`SR` ~15 Hz hold-turbo**.
 - **6-Page Dual-Theme Control Center (PyQt6)**
   - Real-time switching between **Steam Classic** and **Apple Liquid Glass**, with **Dark / Light / System** polarity and **Clear / Tinted** glass materials.
-  - Six dedicated tabs: **Overview & Mode Switch**, **Input Tester**, **Stick & Gyro Calibration**, **HD Rumble & Mapping**, **Appearance**, and **Diagnostics & Logs** (including one-click ViGEmBus install and stale virtual device cleanup).
+  - Six dedicated tabs: **Overview & Mode Switch**, **Input Tester**, **Stick & Gyro Calibration**, **HD Rumble & Mapping**, **Appearance & Language**, and **Diagnostics & Logs** (including one-click ViGEmBus install and stale virtual device cleanup).
+  - Live **English / Simplified Chinese** bilingual switching (defaults to Windows display language, accessible via the top-bar globe button, **Appearance & Language** tab, and system tray menu).
 - **Stability & Latency Engineering**
   - **Accurate Official Joy-Con 2 Battery Reporting**: Samples calibrated `Power Info` bytes via `0x000E` (`Report 0x07/0x08`) `NOTIFY` every 90 seconds, fixing false `0%` readings caused by `Report 0x05` voltage scaling.
   - **Intel AX201 Polling-Rate & Symmetry Watchdog**: Works around silent `ThroughputOptimized` throttling on certain Intel Bluetooth adapters (e.g., AX201 driver `22.10.0.2`) where rates drop `<15 Hz` after ~100s or diverge L vs R — performing joint dual-side refresh (`75s` proactive, `<30 Hz` self-heal, and severe asymmetry rebalance).
@@ -58,27 +59,27 @@ Native Windows 10/11 Bluetooth LE bridge for Nintendo Switch 2 Joy-Con 2 (L/R) a
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="https://cdn.jsdelivr.net/gh/Kumari-Yuuki/TwinBridge@main/assets/screenshots/steam_dark_overview.webp" alt="Steam Classic dark overview" /><br />
+      <img src="https://cdn.jsdelivr.net/gh/Kumari-Yuuki/TwinBridge@main/assets/screenshots/steam_dark_overview_en.webp" alt="Steam Classic dark overview" /><br />
       <sub><b>Steam Classic (Dark)</b> · Right-angled desktop Settings layout, battery/charging telemetry & live switching</sub>
     </td>
     <td align="center" width="50%">
-      <img src="https://cdn.jsdelivr.net/gh/Kumari-Yuuki/TwinBridge@main/assets/screenshots/lg_dark_overview.webp" alt="Liquid Glass dark overview" /><br />
+      <img src="https://cdn.jsdelivr.net/gh/Kumari-Yuuki/TwinBridge@main/assets/screenshots/lg_dark_overview_en.webp" alt="Liquid Glass dark overview" /><br />
       <sub><b>Liquid Glass (Dark)</b> · Translucent floating rail, smooth Gaussian shadow & dual-side telemetry</sub>
     </td>
   </tr>
   <tr>
     <td align="center" width="50%">
-      <img src="https://cdn.jsdelivr.net/gh/Kumari-Yuuki/TwinBridge@main/assets/screenshots/lg_light_overview.webp" alt="Liquid Glass light overview" /><br />
+      <img src="https://cdn.jsdelivr.net/gh/Kumari-Yuuki/TwinBridge@main/assets/screenshots/lg_light_overview_en.webp" alt="Liquid Glass light overview" /><br />
       <sub><b>Liquid Glass (Light)</b> · Artifact-free rounded cards, smooth sidebar shadow & bright frosted material</sub>
     </td>
     <td align="center" width="50%">
-      <img src="https://cdn.jsdelivr.net/gh/Kumari-Yuuki/TwinBridge@main/assets/screenshots/lg_dark_input.webp" alt="Input tester page" /><br />
+      <img src="https://cdn.jsdelivr.net/gh/Kumari-Yuuki/TwinBridge@main/assets/screenshots/lg_dark_input_en.webp" alt="Input tester page" /><br />
       <sub><b>Input Tester</b> · Real-time vector highlighting, sticks & IMU monitor</sub>
     </td>
   </tr>
   <tr>
     <td align="center" colspan="2">
-      <img src="https://cdn.jsdelivr.net/gh/Kumari-Yuuki/TwinBridge@main/assets/screenshots/tray_menu_dual.webp" alt="Dual-theme system tray menu" width="860" /><br />
+      <img src="https://cdn.jsdelivr.net/gh/Kumari-Yuuki/TwinBridge@main/assets/screenshots/tray_menu_dual_en.webp" alt="Dual-theme system tray menu" width="860" /><br />
       <sub><b>Dual-Theme System Tray Menu (ThemedTrayMenu)</b> · Tracks active skin between rounded Liquid Glass (Light / Dark) and sharp Steam Classic</sub>
     </td>
   </tr>
@@ -272,6 +273,7 @@ TwinBridge/
 │   ├── backend_xbox.py         #   ViGEmBus Xbox 360 Pro backend (stereo HD rumble / gyro / optical mouse / turbo)
 │   ├── bridge_service.py       #   Live hot-swap orchestration & snapshot telemetry
 │   ├── config_store.py         #   JSON config persistence & sanitization
+│   ├── i18n.py                 #   Zero-dependency ZH-CN / EN-US localization & OS language auto-detect
 │   ├── rumble_hd.py            #   HD Rumble 2 encoding & dual-side scheduler
 │   ├── xbox_hd_rumble.py       #   3-subframe stereo HD Rumble synthesizer for Xbox mode
 │   ├── stick_cal.py / imu_proc.py  # viiper stick calibration & IMU axis transform

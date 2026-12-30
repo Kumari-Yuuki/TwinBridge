@@ -21,6 +21,7 @@ from PyQt6.QtWidgets import (
 )
 
 from core.bridge_service import SideTelemetry
+from core.i18n import tr
 from core.runtime_paths import is_frozen
 
 from .theme import (
@@ -201,7 +202,7 @@ class _ModeCard(QFrame):
         top = QHBoxLayout()
         self.badge_lbl = QLabel(badge)
         self.badge_lbl.setObjectName("ModeBadge")
-        self.state_lbl = QLabel("未启用")
+        self.state_lbl = QLabel(tr("mode.standby"))
         top.addWidget(self.badge_lbl)
         top.addStretch()
         top.addWidget(self.state_lbl)
@@ -219,12 +220,19 @@ class _ModeCard(QFrame):
             self._bullet_lbls.append(lbl)
             lay.addWidget(lbl)
 
-        self.action_btn = QPushButton("切换到此模式")
+        self.action_btn = QPushButton(tr("mode.btn_switch"))
         self.action_btn.setProperty("class", "SteamPrimary")
         self.action_btn.clicked.connect(lambda: self.clicked.emit(self.mode_key))
         lay.addSpacing(4)
         lay.addWidget(self.action_btn, alignment=Qt.AlignmentFlag.AlignLeft)
         self.apply_tokens(self._tokens)
+
+    def set_content(self, badge: str, title: str, bullets: list[str]) -> None:
+        self.badge_lbl.setText(badge)
+        self._title_lbl.setText(title)
+        for lbl, txt in zip(self._bullet_lbls, bullets):
+            lbl.setText(f"• {txt}")
+        self._last_state = None
 
     def _set_hover_t(self, val) -> None:
         self._hover_t = float(val)
@@ -317,20 +325,20 @@ class _ModeCard(QFrame):
         warn_fg = "#92400E" if (t.is_glass and not t.is_dark) else t.warning
         if active:
             if switching:
-                self.state_lbl.setText("● 正在切换...")
+                self.state_lbl.setText(tr("mode.switching"))
                 self.state_lbl.setStyleSheet(f"color: {warn_fg}; font-size: 12px; font-weight: 600;")
             elif ready:
-                self.state_lbl.setText("● 当前激活")
+                self.state_lbl.setText(tr("mode.active"))
                 self.state_lbl.setStyleSheet(f"color: {ok_fg}; font-size: 12px; font-weight: 600;")
             else:
-                self.state_lbl.setText("● 启动异常")
+                self.state_lbl.setText(tr("mode.error"))
                 self.state_lbl.setStyleSheet(f"color: {t.danger}; font-size: 12px; font-weight: 600;")
-            self.action_btn.setText("✓ 已激活")
+            self.action_btn.setText(tr("mode.btn_active"))
             self.action_btn.setEnabled(False)
         else:
-            self.state_lbl.setText("备用模式")
+            self.state_lbl.setText(tr("mode.standby"))
             self.state_lbl.setStyleSheet(f"color: {t.text_secondary}; font-size: 12px; font-weight: 500;")
-            self.action_btn.setText("切换到此模式")
+            self.action_btn.setText(tr("mode.btn_switch"))
             self.action_btn.setEnabled(not switching)
         self.update()
 
@@ -358,21 +366,29 @@ class _SideStatusCard(QFrame):
         head = QHBoxLayout()
         self._dot_lbl = QLabel("●")
         self._dot_lbl.setObjectName(f"SideDot{side}")
-        self._title_lbl = QLabel("左手柄 (L)" if side == "L" else "右手柄 (R)")
+        self._title_lbl = QLabel(tr("side.left_title") if side == "L" else tr("side.right_title"))
         self._title_lbl.setObjectName(f"SideTitle{side}")
-        self.pill = QLabel("等待唤醒")
+        self.pill = QLabel(tr("side.idle"))
         head.addWidget(self._dot_lbl)
         head.addWidget(self._title_lbl)
         head.addStretch()
         head.addWidget(self.pill)
         lay.addLayout(head)
 
-        self.meta_lbl = QLabel("MAC: --  |  回报率: -- Hz  |  电量: --")
+        self.meta_lbl = QLabel(tr("side.meta_fmt", addr="--", hz="-- Hz", bat="--"))
         self.meta_lbl.setObjectName("SideMeta")
-        self.pkt_lbl = QLabel("已接收包数: 0  |  原始摇杆: (2048, 2048)")
+        self.meta_lbl.setWordWrap(True)
+        self.pkt_lbl = QLabel(tr("side.pkt_fmt", pkts=0, rx=2048, ry=2048))
         self.pkt_lbl.setObjectName("SidePkt")
+        self.pkt_lbl.setWordWrap(True)
         lay.addWidget(self.meta_lbl)
         lay.addWidget(self.pkt_lbl)
+
+    def retranslate_ui(self) -> None:
+        self._title_lbl.setText(tr("side.left_title") if self.side == "L" else tr("side.right_title"))
+        self._last_pill_key = None
+        self._last_meta = ""
+        self._last_pkt = ""
 
     def apply_tokens(self, tokens: ThemeTokens) -> None:
         self._tokens = tokens
@@ -412,19 +428,19 @@ class _SideStatusCard(QFrame):
             warn_fg = "#92400E" if (t.is_glass and not t.is_dark) else t.warning
             pill_r = 10 if t.is_glass else 2
             if state_kind == "connected":
-                self.pill.setText("● 已连接")
+                self.pill.setText(tr("side.connected"))
                 bg = "rgba(48,209,88,0.16)" if t.is_dark else "rgba(22,163,74,0.13)"
                 self.pill.setStyleSheet(
                     f"background-color: {bg}; color: {ok_fg}; border: none; border-radius: {pill_r}px; padding: 3px 10px; font-size: 11px; font-weight: 600;"
                 )
             elif state_kind == "connecting":
-                self.pill.setText("◐ 握手中...")
+                self.pill.setText(tr("side.handshaking"))
                 bg = "rgba(255,159,10,0.16)" if t.is_dark else "rgba(217,119,6,0.13)"
                 self.pill.setStyleSheet(
                     f"background-color: {bg}; color: {warn_fg}; border: none; border-radius: {pill_r}px; padding: 3px 10px; font-size: 11px; font-weight: 600;"
                 )
             else:
-                self.pill.setText("○ 等待唤醒")
+                self.pill.setText(tr("side.idle"))
                 bg = "rgba(120,120,128,0.16)" if t.is_glass else t.bg_inset
                 self.pill.setStyleSheet(
                     f"background-color: {bg}; color: {t.text_secondary}; border: none; border-radius: {pill_r}px; padding: 3px 10px; font-size: 11px; font-weight: 600;"
@@ -440,11 +456,11 @@ class _SideStatusCard(QFrame):
         else:
             hz_txt = "-- Hz"
         if st.battery_pct >= 0:
-            bat_txt = f"{st.battery_pct}%{' ⚡充电中' if st.charging else ''}"
+            bat_txt = f"{st.battery_pct}%{tr('side.charging_tag') if st.charging else ''}"
         else:
             bat_txt = "--"
-        meta = f"MAC: {addr}  |  回报率: {hz_txt}  |  电量: {bat_txt}"
-        pkt = f"已接收包数: {st.packets}  |  原始摇杆: ({st.raw_x}, {st.raw_y})"
+        meta = tr("side.meta_fmt", addr=addr, hz=hz_txt, bat=bat_txt)
+        pkt = tr("side.pkt_fmt", pkts=st.packets, rx=st.raw_x, ry=st.raw_y)
         if meta != self._last_meta:
             self._last_meta = meta
             self.meta_lbl.setText(meta)

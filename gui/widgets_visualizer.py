@@ -10,6 +10,7 @@ from PyQt6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
 from PyQt6.QtWidgets import QWidget
 
 from core.bridge_service import BridgeSnapshot
+from core.i18n import tr
 from core.jc2_protocol import Ns2Bit
 
 from .steam_theme import ThemeTokens, get_theme_tokens, _parse_color
@@ -48,7 +49,7 @@ def format_pressed_buttons(bits_l: int, bits_r: int) -> str:
     for mask, bit, label in checks:
         if mask & bit:
             names.append(label)
-    return " · ".join(names) if names else "未按下任何按键"
+    return " · ".join(names) if names else tr("vis.no_buttons")
 
 
 class ControllerDiagramWidget(QWidget):
@@ -193,7 +194,7 @@ class ControllerDiagramWidget(QWidget):
 
         # Capture & GL cleanly inside bottom margin; SL/SR mounted vertically on inner rail
         self._draw_btn(p, QRectF(lx + 24, shell_top + shell_h - 36, 46, 22), "GL", bool(bl & Ns2Bit.GL), blue, False)
-        self._draw_btn(p, QRectF(lx + half_w - 92, shell_top + shell_h - 36, 44, 22), "截图", bool(bl & Ns2Bit.CAPTURE), cyan, False)
+        self._draw_btn(p, QRectF(lx + half_w - 92, shell_top + shell_h - 36, 44, 22), tr("vis.capture_short"), bool(bl & Ns2Bit.CAPTURE), cyan, False)
         self._draw_btn(p, QRectF(lx + half_w - 28, shell_top + 74, 22, 46), "SL", bool(bl & Ns2Bit.SL_L), cyan, False)
         self._draw_btn(p, QRectF(lx + half_w - 28, shell_top + 132, 22, 46), "SR", bool(bl & Ns2Bit.SR_L), cyan, False)
 
@@ -241,7 +242,7 @@ class ControllerDiagramWidget(QWidget):
             p.drawText(
                 mid_rect,
                 Qt.AlignmentFlag.AlignCenter,
-                f"光学鼠标已启用\ndx={snap.right.mouse_dx} dy={snap.right.mouse_dy}",
+                f"{tr('vis.optical_mouse_on')}\ndx={snap.right.mouse_dx} dy={snap.right.mouse_dy}",
             )
 
         # Bottom summary readout (hairline top divider in Liquid Glass — zero box-in-box!)
@@ -255,7 +256,7 @@ class ControllerDiagramWidget(QWidget):
             p.drawRoundedRect(bar_rect, 2, 2)
         p.setPen(QColor(t.text_primary))
         p.setFont(self._font_summary)
-        p.drawText(bar_rect, Qt.AlignmentFlag.AlignCenter, f"当前按下: {format_pressed_buttons(bl, br)}")
+        p.drawText(bar_rect, Qt.AlignmentFlag.AlignCenter, tr("vis.pressed_fmt", buttons=format_pressed_buttons(bl, br)))
         p.end()
 
 
@@ -310,8 +311,8 @@ class StickScopeWidget(QWidget):
         r_accent = QColor(t.coral_r)
         amber = QColor(t.warning)
         configs = (
-            ("L", "左摇杆 L", w * 0.25, l_accent, snap.left if snap else None),
-            ("R", "右摇杆 R", w * 0.75, r_accent, snap.right if snap else None),
+            ("L", tr("vis.left_stick"), w * 0.25, l_accent, snap.left if snap else None),
+            ("R", tr("vis.right_stick"), w * 0.75, r_accent, snap.right if snap else None),
         )
         for key, title, cx, accent, st in configs:
             cy = (h - 14.0) / 2.0 + 4.0
@@ -454,8 +455,8 @@ class ImuVisualizerWidget(QWidget):
         l_col = QColor(t.cyan_l)
         r_col = QColor(t.coral_r)
         for idx, (title, st, color) in enumerate((
-            ("左手柄 6轴 IMU", snap.left if snap else None, l_col),
-            ("右手柄 6轴 IMU", snap.right if snap else None, r_col),
+            (tr("vis.imu_left"), snap.left if snap else None, l_col),
+            (tr("vis.imu_right"), snap.right if snap else None, r_col),
         )):
             x0 = 14.0 + idx * (col_w + 12.0)
             p.setPen(color)
@@ -480,7 +481,7 @@ class ImuVisualizerWidget(QWidget):
 
         p.setPen(QColor(t.text_primary))
         p.setFont(self._font_title)
-        p.drawText(QRectF(chart_x, 8, chart_w, 18), Qt.AlignmentFlag.AlignLeft, "实时角速度波形 (Gx / Gy / Gz)")
+        p.drawText(QRectF(chart_x, 8, chart_w, 18), Qt.AlignmentFlag.AlignLeft, tr("vis.gyro_wave"))
 
         p.setBrush(_parse_color(t.bg_group))
         p.setPen(QPen(_parse_color(t.separator), 1.0))
@@ -518,6 +519,6 @@ class ImuVisualizerWidget(QWidget):
         p.drawText(
             QRectF(chart_x, h - 24, chart_w, 18),
             Qt.AlignmentFlag.AlignLeft,
-            f"Xbox 体感={gmode} | 自动零偏=({bias[0]:+.2f}, {bias[1]:+.2f}, {bias[2]:+.2f})°/s",
+            tr("vis.gyro_footer_fmt", mode=gmode, bx=bias[0], by=bias[1], bz=bias[2]),
         )
         p.end()

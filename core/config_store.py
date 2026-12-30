@@ -16,6 +16,7 @@ VALID_MODES = ("joycon1", "xbox")
 VALID_UI_THEMES = ("steam", "liquid_glass")
 VALID_COLOR_MODES = ("dark", "light", "system")
 VALID_GLASS_VARIANTS = ("clear", "tinted")
+VALID_LANGUAGES = ("system", "zh_CN", "en_US")
 VALID_XBOX_RUMBLE_MODES = ("hd_stereo", "hd_mono", "basic")
 VALID_GYRO_MODES = ("off", "ads", "always")
 VALID_GYRO_TARGETS = ("stick", "mouse")
@@ -66,6 +67,7 @@ class BridgeConfig:
     ui_theme: str = "steam"
     color_mode: str = "dark"
     glass_variant: str = "clear"
+    language: str = "system"
 
     def sanitized(self) -> "BridgeConfig":
         return BridgeConfig(
@@ -93,6 +95,7 @@ class BridgeConfig:
             ui_theme=self.ui_theme if self.ui_theme in VALID_UI_THEMES else "steam",
             color_mode=self.color_mode if self.color_mode in VALID_COLOR_MODES else "dark",
             glass_variant=self.glass_variant if self.glass_variant in VALID_GLASS_VARIANTS else "clear",
+            language=self.language if self.language in VALID_LANGUAGES else "system",
         )
 
 

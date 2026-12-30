@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Callable, Iterable, Optional
 
-from PyQt6.QtCore import QEasingCurve, QPointF, QRectF, Qt, QVariantAnimation, pyqtSignal
+from PyQt6.QtCore import QEasingCurve, QPointF, QRectF, Qt, QTimer, QVariantAnimation, pyqtSignal
 from PyQt6.QtGui import QBrush, QColor, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
 from PyQt6.QtWidgets import (
     QButtonGroup,
@@ -18,6 +18,8 @@ from PyQt6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+
+from core.i18n import tr
 
 from .backdrop import paint_floating_glass_panel, paint_grouped_card, sync_windows_menu_backdrop
 from .tokens import (
@@ -299,6 +301,19 @@ class SteamCard(QFrame):
             self._sub_lbl.setWordWrap(True)
             self.body_layout.addWidget(self._sub_lbl)
 
+    def set_texts(self, title: str, subtitle: str = "") -> None:
+        if self._title_lbl is not None:
+            self._title_lbl.setText(title)
+        if self._sub_lbl is not None:
+            self._sub_lbl.setText(subtitle)
+            self._sub_lbl.setVisible(bool(subtitle))
+        elif subtitle:
+            self._sub_lbl = QLabel(subtitle)
+            self._sub_lbl.setObjectName("CardSubtitle")
+            self._sub_lbl.setWordWrap(True)
+            insert_at = 1 if self._title_lbl is not None else 0
+            self.body_layout.insertWidget(insert_at, self._sub_lbl)
+
     def _refresh_row_dividers(self) -> None:
         rows: list[SteamSettingRow] = []
         for i in range(self.body_layout.count()):
@@ -481,9 +496,9 @@ class SteamSlider(QWidget):
         self.val_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.val_label.setFixedWidth(74)
 
-        self.reset_btn = QPushButton("默认")
+        self.reset_btn = QPushButton(tr("common.default"))
         self.reset_btn.setProperty("class", "SteamSecondary")
-        self.reset_btn.setFixedWidth(52)
+        self.reset_btn.setFixedWidth(62)
         self.reset_btn.setCursor(Qt.CursorShape.PointingHandCursor)
 
         lay.addWidget(self.slider)
@@ -493,6 +508,9 @@ class SteamSlider(QWidget):
         self.slider.valueChanged.connect(self._on_int_changed)
         self.reset_btn.clicked.connect(lambda: self.set_float_value(self._default, emit=True))
         self.set_float_value(value, emit=False)
+
+    def set_reset_text(self, text: str) -> None:
+        self.reset_btn.setText(text)
 
     def apply_tokens(self, tokens: ThemeTokens) -> None:
         self._tokens = tokens
@@ -645,6 +663,18 @@ class SteamSegmented(QWidget):
         super().showEvent(ev)
         self._move_thumb(self._current_key, animate=False)
 
+    def set_option_labels(self, labels: dict[str, str]) -> None:
+        for key, text in labels.items():
+            btn = self._buttons.get(key)
+            if btn is not None:
+                btn.setText(text)
+        if self._frame.layout() is not None:
+            self._frame.layout().invalidate()
+            self._frame.layout().activate()
+        self.updateGeometry()
+        self._move_thumb(self._current_key, animate=False)
+        QTimer.singleShot(0, lambda: self._move_thumb(self._current_key, animate=False))
+
     def apply_tokens(self, tokens: ThemeTokens) -> None:
         self._tokens = tokens
         self._frame.update()
@@ -697,6 +727,11 @@ class SteamSettingRow(QWidget):
         lay.addLayout(txt, stretch=1)
         lay.addWidget(control, alignment=Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.apply_tokens(self._tokens)
+
+    def set_texts(self, title: str, subtitle: str = "") -> None:
+        self._title_lbl.setText(title)
+        self._sub_lbl.setText(subtitle)
+        self._sub_lbl.setVisible(bool(subtitle))
 
     def set_is_last(self, is_last: bool) -> None:
         if self._is_last != bool(is_last):
@@ -834,6 +869,10 @@ class AppearancePreviewCard(QFrame):
         self._hover_anim.setEndValue(0.0)
         self._hover_anim.start()
         super().leaveEvent(ev)
+
+    def set_texts(self, title: str, subtitle: str) -> None:
+        self._title_lbl.setText(title)
+        self._sub_lbl.setText(subtitle)
 
     def set_selected(self, selected: bool, animate: bool = True) -> None:
         sel = bool(selected)

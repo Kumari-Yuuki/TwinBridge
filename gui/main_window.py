@@ -32,8 +32,9 @@ from PyQt6.QtWidgets import (
 
 from core import __version__
 from core.bridge_service import BridgeService, BridgeSnapshot
-from core.config_store import BridgeConfig
+from core.config_store import BridgeConfig, VALID_LANGUAGES
 from core.device_cleanup import count_own_devices, is_admin
+from core.i18n import get_language, set_language, tr
 from core.runtime_paths import resolve_hidmaestro_assets, search_roots
 
 from .steam_theme import (
@@ -69,32 +70,37 @@ from .window_components import (
     _render_widget_layer,
 )
 
-_EXTRA_BTN_LABELS = [
-    ("ls", "左摇杆按下 (L3)"),
-    ("rs", "右摇杆按下 (R3)"),
-    ("a", "Xbox A 键"),
-    ("b", "Xbox B 键"),
-    ("x", "Xbox X 键"),
-    ("y", "Xbox Y 键"),
-    ("lb", "左肩键 (LB)"),
-    ("rb", "右肩键 (RB)"),
-    ("none", "禁用"),
+_EXTRA_BTN_KEYS = [
+    ("ls", "btn_map.ls"),
+    ("rs", "btn_map.rs"),
+    ("a", "btn_map.a"),
+    ("b", "btn_map.b"),
+    ("x", "btn_map.x"),
+    ("y", "btn_map.y"),
+    ("lb", "btn_map.lb"),
+    ("rb", "btn_map.rb"),
+    ("none", "btn_map.none"),
 ]
 
 
 _NAV_DEFS = [
-    ("overview", "1. 概览与模式", "概览与模式"),
-    ("input", "2. 按键与输入测试", "输入测试"),
-    ("calibration", "3. 摇杆与陀螺仪校准", "摇杆与体感"),
-    ("rumble", "4. HD震动与按键映射", "震动与映射"),
-    ("appearance", "5. 外观与皮肤", "外观与皮肤"),
-    ("diagnostics", "6. 系统诊断与日志", "系统诊断"),
+    ("overview", "nav.overview_steam", "nav.overview_mac"),
+    ("input", "nav.input_steam", "nav.input_mac"),
+    ("calibration", "nav.calibration_steam", "nav.calibration_mac"),
+    ("rumble", "nav.rumble_steam", "nav.rumble_mac"),
+    ("appearance", "nav.appearance_steam", "nav.appearance_mac"),
+    ("diagnostics", "nav.diagnostics_steam", "nav.diagnostics_mac"),
 ]
 
 REPO_URL = "https://github.com/Kumari-Yuuki/TwinBridge"
 ISSUES_URL = "https://github.com/Kumari-Yuuki/TwinBridge/issues"
 SPONSOR_URL = "https://github.com/Kumari-Yuuki/TwinBridge#sponsor"
 KOFI_URL = "https://ko-fi.com/kumariyuuki"
+
+
+def _qt_btn_text(text: str) -> str:
+    """Escape literal ampersands so Qt buttons and actions don't parse them as mnemonics."""
+    return text.replace("&", "&&")
 
 
 def _resolve_sponsor_asset(filename: str) -> Optional[Path]:
@@ -117,7 +123,7 @@ class SponsorDialog(QDialog):
         super().__init__(parent)
         self._tokens = tokens
         self._open_url = open_url
-        self.setWindowTitle("支持 TwinBridge")
+        self.setWindowTitle(tr("sp.win_title"))
         self.setModal(True)
         self.setMinimumWidth(460)
 
@@ -172,39 +178,36 @@ class SponsorDialog(QDialog):
         root.setContentsMargins(22, 20, 22, 18)
         root.setSpacing(14)
 
-        title = QLabel("支持 TwinBridge ☕")
+        title = QLabel(tr("sp.title"))
         title.setStyleSheet(f"font-size: 16px; font-weight: 700; color: {tokens.text_primary};")
         root.addWidget(title)
 
-        sub = QLabel(
-            "TwinBridge 基于 GPL-3.0 完全免费开源。赞赏纯属自愿，全部功能始终免费开放；"
-            "如果它帮到了你，欢迎扫码或通过 Ko-fi 支持后续维护。"
-        )
+        sub = QLabel(tr("sp.sub"))
         sub.setWordWrap(True)
         sub.setStyleSheet(f"font-size: 12px; color: {tokens.text_secondary};")
         root.addWidget(sub)
 
         qr_row = QHBoxLayout()
         qr_row.setSpacing(14)
-        self.wechat_pixmap = self._add_qr_tile(qr_row, "sponsor-wechat.png", "微信支付")
-        self.alipay_pixmap = self._add_qr_tile(qr_row, "sponsor-alipay.png", "支付宝")
+        self.wechat_pixmap = self._add_qr_tile(qr_row, "sponsor-wechat.png", tr("sp.wechat"))
+        self.alipay_pixmap = self._add_qr_tile(qr_row, "sponsor-alipay.png", tr("sp.alipay"))
         root.addLayout(qr_row)
 
         btns = QHBoxLayout()
         btns.setSpacing(10)
-        self.btn_kofi = QPushButton("Ko-fi 海外赞赏 ☕")
+        self.btn_kofi = QPushButton(_qt_btn_text(tr("sp.btn_kofi")))
         self.btn_kofi.setProperty("class", "SteamPrimary")
         self.btn_kofi.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_kofi.setToolTip(KOFI_URL)
         self.btn_kofi.clicked.connect(lambda: self._open_url(KOFI_URL))
 
-        self.btn_github_sponsor = QPushButton("GitHub 赞赏页")
+        self.btn_github_sponsor = QPushButton(_qt_btn_text(tr("sp.btn_github")))
         self.btn_github_sponsor.setProperty("class", "SteamSecondary")
         self.btn_github_sponsor.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_github_sponsor.setToolTip(SPONSOR_URL)
         self.btn_github_sponsor.clicked.connect(lambda: self._open_url(SPONSOR_URL))
 
-        btn_close = QPushButton("关闭")
+        btn_close = QPushButton(_qt_btn_text(tr("common.close")))
         btn_close.setProperty("class", "SteamSecondary")
         btn_close.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_close.clicked.connect(self.accept)
@@ -237,7 +240,7 @@ class SponsorDialog(QDialog):
                 )
             )
         else:
-            img_lbl.setText("未找到二维码")
+            img_lbl.setText(tr("sp.missing_qr"))
             img_lbl.setStyleSheet("color: #6B7280; font-size: 12px;")
 
         cap = QLabel(caption_text)
@@ -259,6 +262,8 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.service = service
         self._cfg: BridgeConfig = BridgeConfig(**vars(service.config)).sanitized()
+        self._language: str = self._cfg.language if self._cfg.language in VALID_LANGUAGES else "system"
+        set_language(self._language)
         self._ui_theme: str = self._cfg.ui_theme if self._cfg.ui_theme in VALID_UI_THEMES else "steam"
         self._color_mode: str = self._cfg.color_mode if self._cfg.color_mode in VALID_COLOR_MODES else "dark"
         self._glass_variant: str = self._cfg.glass_variant if self._cfg.glass_variant in VALID_GLASS_VARIANTS else "clear"
@@ -372,25 +377,32 @@ class MainWindow(QMainWindow):
 
         title_box = QVBoxLayout()
         title_box.setSpacing(1)
-        self._hdr_title = QLabel("TwinBridge 控制器中心")
+        self._hdr_title = QLabel(tr("app.steam_title"))
         self._hdr_title.setObjectName("HdrTitle")
-        self._hdr_sub = QLabel("官方 Joy-Con 2 & NYXI Hyperion 3 Ultra · 6轴IMU + HD震动2")
+        self._hdr_sub = QLabel(tr("app.steam_sub"))
         self._hdr_sub.setObjectName("HdrSub")
         title_box.addWidget(self._hdr_title)
         title_box.addWidget(self._hdr_sub)
         lay.addLayout(title_box)
         lay.addStretch()
 
-        self.hdr_mode_pill = QLabel("模式: Joy-Con 1")
+        self.hdr_mode_pill = QLabel(tr("hdr.mode_prefix", mode="Joy-Con 1"))
         self.hdr_mode_pill.setObjectName("HdrModePill")
-        self.hdr_l_pill = QLabel("L: 未连接")
-        self.hdr_r_pill = QLabel("R: 未连接")
+        self.hdr_l_pill = QLabel(tr("hdr.side_idle_fmt", side="L"))
+        self.hdr_r_pill = QLabel(tr("hdr.side_idle_fmt", side="R"))
+
+        self._hdr_lang_btn = QPushButton(_qt_btn_text(tr("lang.quick_btn")))
+        self._hdr_lang_btn.setObjectName("LangSwitchBtn")
+        self._hdr_lang_btn.setIconSize(QSize(14, 14))
+        self._hdr_lang_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._hdr_lang_btn.setToolTip(tr("lang.quick_tip"))
+        self._hdr_lang_btn.clicked.connect(self._toggle_language_quick)
 
         if is_admin():
-            self._admin_widget: QWidget = QLabel("🛡 管理员")
+            self._admin_widget: QWidget = QLabel(tr("hdr.admin_steam"))
             self._admin_widget.setObjectName("AdminOkPill")
         else:
-            btn = QPushButton("⚠ 管理员重启")
+            btn = QPushButton(_qt_btn_text(tr("hdr.relaunch_steam")))
             btn.setObjectName("AdminWarnPill")
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
             btn.clicked.connect(_relaunch_as_admin)
@@ -399,6 +411,7 @@ class MainWindow(QMainWindow):
         lay.addWidget(self.hdr_mode_pill)
         lay.addWidget(self.hdr_l_pill)
         lay.addWidget(self.hdr_r_pill)
+        lay.addWidget(self._hdr_lang_btn)
         lay.addWidget(self._admin_widget)
         return bar
 
@@ -410,20 +423,28 @@ class MainWindow(QMainWindow):
         lay.setContentsMargins(24, 14, 24, 4)
         lay.setSpacing(8)
 
-        self._mac_title_lbl = QLabel("概览与模式")
+        self._mac_title_lbl = QLabel(tr(_NAV_DEFS[0][2]))
         self._mac_title_lbl.setObjectName("MacTitle")
         lay.addWidget(self._mac_title_lbl)
         lay.addStretch()
 
         self._mac_mode_pill = QLabel("Joy-Con 1")
         self._mac_mode_pill.setObjectName("MacModePill")
-        self._mac_l_pill = QLabel("L 待唤醒")
-        self._mac_r_pill = QLabel("R 待唤醒")
+        self._mac_l_pill = QLabel(tr("hdr.side_idle_fmt", side="L"))
+        self._mac_r_pill = QLabel(tr("hdr.side_idle_fmt", side="R"))
+
+        self._mac_lang_btn = QPushButton(_qt_btn_text(tr("lang.quick_btn")))
+        self._mac_lang_btn.setObjectName("LangSwitchBtn")
+        self._mac_lang_btn.setIconSize(QSize(14, 14))
+        self._mac_lang_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._mac_lang_btn.setToolTip(tr("lang.quick_tip"))
+        self._mac_lang_btn.clicked.connect(self._toggle_language_quick)
+
         if is_admin():
-            self._mac_admin_widget: QWidget = QLabel("管理员")
+            self._mac_admin_widget: QWidget = QLabel(tr("hdr.admin_mac"))
             self._mac_admin_widget.setObjectName("AdminOkPill")
         else:
-            btn = QPushButton("提权重启")
+            btn = QPushButton(_qt_btn_text(tr("hdr.relaunch_mac")))
             btn.setObjectName("AdminWarnPill")
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
             btn.clicked.connect(_relaunch_as_admin)
@@ -432,6 +453,7 @@ class MainWindow(QMainWindow):
         lay.addWidget(self._mac_mode_pill)
         lay.addWidget(self._mac_l_pill)
         lay.addWidget(self._mac_r_pill)
+        lay.addWidget(self._mac_lang_btn)
         lay.addWidget(self._mac_admin_widget)
         return bar
 
@@ -453,7 +475,7 @@ class MainWindow(QMainWindow):
         sb_txt.setSpacing(0)
         self._sb_brand_title = QLabel("TwinBridge")
         self._sb_brand_title.setObjectName("SbBrandTitle")
-        self._sb_brand_sub = QLabel("macOS Tahoe 风格")
+        self._sb_brand_sub = QLabel(tr("app.sb_brand_sub"))
         self._sb_brand_sub.setObjectName("SbBrandSub")
         sb_txt.addWidget(self._sb_brand_title)
         sb_txt.addWidget(self._sb_brand_sub)
@@ -461,13 +483,13 @@ class MainWindow(QMainWindow):
         sb_bl.addLayout(sb_txt, stretch=1)
         self._nav_rail_lay.addWidget(self._sb_brand)
 
-        self._nav_sec_lbl = QLabel("控制器设置")
+        self._nav_sec_lbl = QLabel(tr("app.nav_sec_steam"))
         self._nav_sec_lbl.setObjectName("NavSecLbl")
         self._nav_rail_lay.addWidget(self._nav_sec_lbl)
 
         self._nav_buttons: list[QPushButton] = []
-        for idx, (icon_kind, steam_txt, _mac_txt) in enumerate(_NAV_DEFS):
-            btn = QPushButton(steam_txt)
+        for idx, (_icon_kind, steam_key, _mac_key) in enumerate(_NAV_DEFS):
+            btn = QPushButton(_qt_btn_text(tr(steam_key)))
             btn.setObjectName("NavItem")
             btn.setCheckable(True)
             btn.setIconSize(QSize(17, 17))
@@ -483,17 +505,17 @@ class MainWindow(QMainWindow):
         self._sb_footer_lay.setContentsMargins(0, 0, 0, 0)
         self._sb_footer_lay.setSpacing(6)
 
-        recal_btn = QPushButton("重置摇杆 / 零偏")
-        recal_btn.setProperty("class", "SteamSecondary")
-        recal_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        recal_btn.clicked.connect(self.service.recalibrate)
-        self._sb_footer_lay.addWidget(recal_btn)
+        self._sb_recal_btn = QPushButton(_qt_btn_text(tr("sb.recal")))
+        self._sb_recal_btn.setProperty("class", "SteamSecondary")
+        self._sb_recal_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._sb_recal_btn.clicked.connect(self.service.recalibrate)
+        self._sb_footer_lay.addWidget(self._sb_recal_btn)
 
-        quit_btn = QPushButton("安全断开并退出")
-        quit_btn.setProperty("class", "SteamDanger")
-        quit_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        quit_btn.clicked.connect(self.quit_safely)
-        self._sb_footer_lay.addWidget(quit_btn)
+        self._sb_quit_btn = QPushButton(_qt_btn_text(tr("sb.quit")))
+        self._sb_quit_btn.setProperty("class", "SteamDanger")
+        self._sb_quit_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._sb_quit_btn.clicked.connect(self.quit_safely)
+        self._sb_footer_lay.addWidget(self._sb_quit_btn)
         self._nav_rail_lay.addWidget(self._sb_footer)
         return rail
 
@@ -544,7 +566,7 @@ class MainWindow(QMainWindow):
         self.stack.setCurrentIndex(idx)
         for i, b in enumerate(self._nav_buttons):
             b.setChecked(i == idx)
-        self._mac_title_lbl.setText(_NAV_DEFS[idx][2])
+        self._mac_title_lbl.setText(tr(_NAV_DEFS[idx][2]))
         self._nav_rail.set_active_button(self._nav_buttons[idx], animate=animate)
         self._refresh_nav_icons()
         self._last_vis_fp = None
@@ -594,13 +616,14 @@ class MainWindow(QMainWindow):
     def _refresh_nav_icons(self) -> None:
         t = self._tokens
         cur = self.stack.currentIndex()
-        key = (cur, t.is_glass, t.accent, t.text_secondary)
+        lang = get_language()
+        key = (cur, t.is_glass, t.accent, t.text_secondary, lang)
         if key == self._last_nav_icon_key:
             return
         self._last_nav_icon_key = key
         for i, btn in enumerate(self._nav_buttons):
-            kind, steam_txt, mac_txt = _NAV_DEFS[i]
-            btn.setText(mac_txt if t.is_glass else steam_txt)
+            kind, steam_key, mac_key = _NAV_DEFS[i]
+            btn.setText(_qt_btn_text(tr(mac_key) if t.is_glass else tr(steam_key)))
             if t.is_glass:
                 icon_col = QColor(t.accent) if i == cur else QColor(t.text_secondary)
                 btn.setIcon(make_nav_icon(kind, icon_col, 17))
@@ -623,94 +646,74 @@ class MainWindow(QMainWindow):
         lay.addLayout(cards_row)
 
         # Mode switcher
-        mode_card = SteamCard(
-            "虚拟输出模式切换 (Steam / 原生模拟)",
-            "支持在线无缝热切换：无需关闭窗口或重连蓝牙即可在 Joy-Con (L/R) 与 Xbox 360 Pro 间切换。",
-        )
+        self._ov_mode_card = SteamCard(tr("ov.mode_title"), tr("ov.mode_sub"))
         mode_row = QHBoxLayout()
         mode_row.setSpacing(14)
 
         self.mode_card_jc1 = _ModeCard(
             "joycon1",
-            "HIDMaestro · VID 057E / PID 2006·2007",
-            "Nintendo Switch Joy-Con (L/R) 原生模式",
-            [
-                "模拟两只独立真机描述符 Joy-Con 1 (170B)，Steam 自动组合为 Joy-Con (L/R)",
-                "viiper 摇杆标定：中心 2048 / 行程 2047 / 物理拉伸 900 / 死区 96",
-                "完整 6 轴 IMU (SDL 全 6 个传感器可用) + HD 震动 2，适合 Steam / 模拟器",
-            ],
+            tr("mode.jc1_badge"),
+            tr("mode.jc1_title"),
+            [tr("mode.jc1_b1"), tr("mode.jc1_b2"), tr("mode.jc1_b3")],
         )
         self.mode_card_xbox = _ModeCard(
             "xbox",
-            "ViGEmBus Pro · XInput 增强",
-            "Xbox 360 Pro 增强模式",
-            [
-                "兼容几乎所有 PC/Steam 游戏，无需额外配置即可直接开玩",
-                "独家 3 子帧 HD 震动 2 左右立体声合成 + 2D 真正圆形摇杆死区",
-                "支持 C 键体感瞄准 (off/ads/always)、C+R 光学鼠标、Capture 截图、SR 连发",
-            ],
+            tr("mode.xbox_badge"),
+            tr("mode.xbox_title"),
+            [tr("mode.xbox_b1"), tr("mode.xbox_b2"), tr("mode.xbox_b3")],
         )
         self.mode_card_jc1.clicked.connect(self._on_mode_requested)
         self.mode_card_xbox.clicked.connect(self._on_mode_requested)
         mode_row.addWidget(self.mode_card_jc1)
         mode_row.addWidget(self.mode_card_xbox)
-        mode_card.body_layout.addLayout(mode_row)
+        self._ov_mode_card.body_layout.addLayout(mode_row)
 
         self.backend_err_banner = QLabel()
         self.backend_err_banner.setObjectName("BackendErrBanner")
         self.backend_err_banner.setWordWrap(True)
         self.backend_err_banner.setVisible(False)
-        mode_card.body_layout.addWidget(self.backend_err_banner)
-        lay.addWidget(mode_card)
+        self._ov_mode_card.body_layout.addWidget(self.backend_err_banner)
+        lay.addWidget(self._ov_mode_card)
 
         # Quick actions & pairing guide
-        guide = SteamCard("连接说明与快捷操作")
-        self._guide_tip_lbl = QLabel(
-            "1. 官方 Joy-Con 2 请长按滑轨内侧 SYNC 键 3 秒至跑马灯闪烁；NYXI Hyperion 3 Ultra 轻按任意键唤醒即可自动连接；\n"
-            "2. 本程序只建立轻量 GATT 通信，绝不发送 0x15 覆写配对信息，原本配对好的 Switch 2 主机可随时无缝切回；\n"
-            "3. Xbox 模式下快捷键：短按 C 键循环体感瞄准，按住 C + R 开关桌面光学鼠标，截图键映射为 Steam F12。"
-        )
+        self._ov_guide_card = SteamCard(tr("ov.guide_title"))
+        self._guide_tip_lbl = QLabel(tr("ov.guide_tip"))
         self._guide_tip_lbl.setObjectName("GuideTip")
         self._guide_tip_lbl.setWordWrap(True)
-        guide.body_layout.addWidget(self._guide_tip_lbl)
-        guide.body_layout.addSpacing(4)
+        self._ov_guide_card.body_layout.addWidget(self._guide_tip_lbl)
+        self._ov_guide_card.body_layout.addSpacing(4)
 
         btn_row = QHBoxLayout()
         btn_row.setContentsMargins(0, 6, 0, 6)
         btn_row.setSpacing(10)
-        b_recal = QPushButton("立即归零摇杆与陀螺仪")
-        b_recal.setProperty("class", "SteamPrimary")
-        b_recal.setCursor(Qt.CursorShape.PointingHandCursor)
-        b_recal.clicked.connect(self.service.recalibrate)
-        b_rumble = QPushButton("测试双侧 HD 震动")
-        b_rumble.setProperty("class", "SteamSecondary")
-        b_rumble.setCursor(Qt.CursorShape.PointingHandCursor)
-        b_rumble.clicked.connect(lambda: self.service.test_rumble("stereo"))
-        b_disc = QPushButton("断开当前蓝牙手柄")
-        b_disc.setProperty("class", "SteamSecondary")
-        b_disc.setCursor(Qt.CursorShape.PointingHandCursor)
-        b_disc.clicked.connect(self.service.disconnect_ble)
-        btn_row.addWidget(b_recal)
-        btn_row.addWidget(b_rumble)
-        btn_row.addWidget(b_disc)
+        self._ov_btn_recal = QPushButton(_qt_btn_text(tr("ov.btn_recal")))
+        self._ov_btn_recal.setProperty("class", "SteamPrimary")
+        self._ov_btn_recal.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._ov_btn_recal.clicked.connect(self.service.recalibrate)
+        self._ov_btn_rumble = QPushButton(_qt_btn_text(tr("ov.btn_rumble")))
+        self._ov_btn_rumble.setProperty("class", "SteamSecondary")
+        self._ov_btn_rumble.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._ov_btn_rumble.clicked.connect(lambda: self.service.test_rumble("stereo"))
+        self._ov_btn_disc = QPushButton(_qt_btn_text(tr("ov.btn_disconnect")))
+        self._ov_btn_disc.setProperty("class", "SteamSecondary")
+        self._ov_btn_disc.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._ov_btn_disc.clicked.connect(self.service.disconnect_ble)
+        btn_row.addWidget(self._ov_btn_recal)
+        btn_row.addWidget(self._ov_btn_rumble)
+        btn_row.addWidget(self._ov_btn_disc)
         btn_row.addStretch()
 
         self._guide_sep = QFrame()
         self._guide_sep.setObjectName("GuideSep")
         self._guide_sep.setFixedHeight(1)
-        guide.body_layout.addWidget(self._guide_sep)
-        guide.body_layout.addLayout(btn_row)
+        self._ov_guide_card.body_layout.addWidget(self._guide_sep)
+        self._ov_guide_card.body_layout.addLayout(btn_row)
 
         self.tg_sync_ble_rate = SteamToggle(self._cfg.sync_ble_rate)
         self.tg_sync_ble_rate.toggled.connect(self._sync_config_from_controls)
-        guide.body_layout.addWidget(
-            SteamSettingRow(
-                "左右手柄回报率同步锁定（推荐开启）",
-                "开启后自动将左右手柄对齐到相同 BLE 连接间隔（15ms / ~67Hz），保证双手手感一致；关闭后左手可独立跑原生 10ms (100Hz)",
-                self.tg_sync_ble_rate,
-            )
-        )
-        lay.addWidget(guide)
+        self._row_sync_ble = SteamSettingRow(tr("ov.sync_title"), tr("ov.sync_sub"), self.tg_sync_ble_rate)
+        self._ov_guide_card.body_layout.addWidget(self._row_sync_ble)
+        lay.addWidget(self._ov_guide_card)
 
         lay.addStretch()
         return _make_scroll_page(page)
@@ -721,18 +724,15 @@ class MainWindow(QMainWindow):
         lay.setContentsMargins(24, 20, 24, 24)
         lay.setSpacing(14)
 
-        diag_card = SteamCard(
-            "设备输入与按键实时测试",
-            "按下手柄任意键、肩键、背键 (GL/GR)、侧键 (SL/SR) 或拨动摇杆，下方矢量图示将实时点亮。",
-        )
+        self._in_diag_card = SteamCard(tr("in.diag_title"), tr("in.diag_sub"))
         self.diagram_widget = ControllerDiagramWidget()
-        diag_card.body_layout.addWidget(self.diagram_widget)
-        lay.addWidget(diag_card)
+        self._in_diag_card.body_layout.addWidget(self.diagram_widget)
+        lay.addWidget(self._in_diag_card)
 
-        scope_card = SteamCard("双摇杆输出监视器 (橙圈=原始12位读数, 蓝/红实心点=校准后输出)")
+        self._in_scope_card = SteamCard(tr("in.scope_title"))
         self.scope_test = StickScopeWidget(compact=False)
-        scope_card.body_layout.addWidget(self.scope_test)
-        lay.addWidget(scope_card)
+        self._in_scope_card.body_layout.addWidget(self.scope_test)
+        lay.addWidget(self._in_scope_card)
 
         lay.addStretch()
         return _make_scroll_page(page)
@@ -743,12 +743,9 @@ class MainWindow(QMainWindow):
         lay.setContentsMargins(24, 20, 24, 24)
         lay.setSpacing(14)
 
-        cal_card = SteamCard(
-            "摇杆行程与死区标定",
-            "所有滑块修改都会即时应用到底层驱动并自动保存到 config.json。",
-        )
+        self._cal_card = SteamCard(tr("cal.card_title"), tr("cal.card_sub"))
         self.scope_cal = StickScopeWidget(compact=True)
-        cal_card.body_layout.addWidget(self.scope_cal)
+        self._cal_card.body_layout.addWidget(self.scope_cal)
 
         self.sl_phys_travel = SteamSlider(500, 1600, 10, self._cfg.phys_travel, 900, lambda v: f"{int(round(v))} LSB")
         self.sl_jc1_deadband = SteamSlider(0, 400, 4, self._cfg.stick_deadband, 96, lambda v: f"{int(round(v))} LSB")
@@ -758,34 +755,33 @@ class MainWindow(QMainWindow):
         for sl in (self.sl_phys_travel, self.sl_jc1_deadband, self.sl_xbox_deadzone, self.sl_xbox_curve):
             sl.valueChangedFloat.connect(self._sync_config_from_slider)
 
-        cal_card.body_layout.addWidget(
-            SteamSettingRow("物理行程标定 (phys_travel)", "双模式通用：严格按设定行程缩放至 100% 满幅（默认 900；调小如 750 摇杆更灵敏）", self.sl_phys_travel)
-        )
-        cal_card.body_layout.addWidget(
-            SteamSettingRow("Joy-Con 1 中心死区 (12-bit LSB)", "viiper 方案默认 96；若完全无漂移可调小至 48", self.sl_jc1_deadband)
-        )
-        cal_card.body_layout.addWidget(
-            SteamSettingRow("Xbox 2D 圆形径向死区", "真圆形极坐标死区，避免十字方向吸附，推荐 0.02（0.00 为零软件死区）", self.sl_xbox_deadzone)
-        )
-        cal_card.body_layout.addWidget(
-            SteamSettingRow("Xbox 摇杆响应曲线指数 (Gamma)", "1.00=线性，>1.00 中心更细腻，适合 FPS 精准微调", self.sl_xbox_curve)
-        )
+        self._row_phys = SteamSettingRow(tr("cal.phys_title"), tr("cal.phys_sub"), self.sl_phys_travel)
+        self._row_jc1_db = SteamSettingRow(tr("cal.jc1_db_title"), tr("cal.jc1_db_sub"), self.sl_jc1_deadband)
+        self._row_xbox_dz = SteamSettingRow(tr("cal.xbox_dz_title"), tr("cal.xbox_dz_sub"), self.sl_xbox_deadzone)
+        self._row_xbox_curve = SteamSettingRow(tr("cal.xbox_curve_title"), tr("cal.xbox_curve_sub"), self.sl_xbox_curve)
+        self._cal_card.body_layout.addWidget(self._row_phys)
+        self._cal_card.body_layout.addWidget(self._row_jc1_db)
+        self._cal_card.body_layout.addWidget(self._row_xbox_dz)
+        self._cal_card.body_layout.addWidget(self._row_xbox_curve)
 
-        recal_btn = QPushButton("立即重新捕获静止中心与陀螺仪零偏")
-        recal_btn.setProperty("class", "SteamPrimary")
-        recal_btn.clicked.connect(self.service.recalibrate)
-        cal_card.body_layout.addWidget(recal_btn, alignment=Qt.AlignmentFlag.AlignLeft)
-        lay.addWidget(cal_card)
+        self._cal_btn_recal = QPushButton(_qt_btn_text(tr("cal.btn_recal")))
+        self._cal_btn_recal.setProperty("class", "SteamPrimary")
+        self._cal_btn_recal.clicked.connect(self.service.recalibrate)
+        self._cal_card.body_layout.addWidget(self._cal_btn_recal, alignment=Qt.AlignmentFlag.AlignLeft)
+        lay.addWidget(self._cal_card)
 
-        imu_card = SteamCard(
-            "6 轴 IMU 传感器监视与 Xbox 体感瞄准",
-            "Joy-Con 1 模式下原生直通 6 轴数据到 Steam/SDL；Xbox 模式下支持体感映射右摇杆或桌面鼠标。",
-        )
+        self._imu_card = SteamCard(tr("cal.imu_title"), tr("cal.imu_sub"))
         self.imu_widget = ImuVisualizerWidget()
-        imu_card.body_layout.addWidget(self.imu_widget)
+        self._imu_card.body_layout.addWidget(self.imu_widget)
 
-        self.seg_gyro_mode = SteamSegmented([("off", "关闭"), ("ads", "仅 ZL 开镜"), ("always", "常开")], self._cfg.gyro_aim)
-        self.seg_gyro_target = SteamSegmented([("stick", "映射右摇杆"), ("mouse", "桌面相对鼠标")], self._cfg.gyro_target)
+        self.seg_gyro_mode = SteamSegmented(
+            [("off", tr("cal.gyro_off")), ("ads", tr("cal.gyro_ads")), ("always", tr("cal.gyro_always"))],
+            self._cfg.gyro_aim,
+        )
+        self.seg_gyro_target = SteamSegmented(
+            [("stick", tr("cal.gyro_target_stick")), ("mouse", tr("cal.gyro_target_mouse"))],
+            self._cfg.gyro_target,
+        )
         self.sl_gyro_sens = SteamSlider(0.5, 8.0, 0.1, self._cfg.gyro_sens, 2.5, lambda v: f"{v:.1f}x")
         self.sl_gyro_anti_dz = SteamSlider(0.0, 0.35, 0.01, self._cfg.gyro_anti_deadzone, 0.14, lambda v: f"{v:.2f}")
 
@@ -794,19 +790,15 @@ class MainWindow(QMainWindow):
         self.sl_gyro_sens.valueChangedFloat.connect(self._sync_config_from_slider)
         self.sl_gyro_anti_dz.valueChangedFloat.connect(self._sync_config_from_slider)
 
-        imu_card.body_layout.addWidget(
-            SteamSettingRow("Xbox 体感瞄准模式 (手柄短按 C 键可切换)", "支持随时在手柄上通过 C 键切换并触发触觉点击提示", self.seg_gyro_mode)
-        )
-        imu_card.body_layout.addWidget(
-            SteamSettingRow("Xbox 体感输出目标", "映射右摇杆兼容所有手柄游戏；桌面相对鼠标适合直接射击/桌面", self.seg_gyro_target)
-        )
-        imu_card.body_layout.addWidget(
-            SteamSettingRow("体感瞄准灵敏度", "数值越大转动视角越快（默认 2.5x）", self.sl_gyro_sens)
-        )
-        imu_card.body_layout.addWidget(
-            SteamSettingRow("右摇杆反死区 (Anti-Deadzone)", "抵消游戏内置摇杆死区，提升体感小幅度瞄准跟手度", self.sl_gyro_anti_dz)
-        )
-        lay.addWidget(imu_card)
+        self._row_gyro_mode = SteamSettingRow(tr("cal.gyro_mode_title"), tr("cal.gyro_mode_sub"), self.seg_gyro_mode)
+        self._row_gyro_target = SteamSettingRow(tr("cal.gyro_target_title"), tr("cal.gyro_target_sub"), self.seg_gyro_target)
+        self._row_gyro_sens = SteamSettingRow(tr("cal.gyro_sens_title"), tr("cal.gyro_sens_sub"), self.sl_gyro_sens)
+        self._row_gyro_anti = SteamSettingRow(tr("cal.gyro_anti_title"), tr("cal.gyro_anti_sub"), self.sl_gyro_anti_dz)
+        self._imu_card.body_layout.addWidget(self._row_gyro_mode)
+        self._imu_card.body_layout.addWidget(self._row_gyro_target)
+        self._imu_card.body_layout.addWidget(self._row_gyro_sens)
+        self._imu_card.body_layout.addWidget(self._row_gyro_anti)
+        lay.addWidget(self._imu_card)
 
         lay.addStretch()
         return _make_scroll_page(page)
@@ -817,58 +809,56 @@ class MainWindow(QMainWindow):
         lay.setContentsMargins(24, 20, 24, 24)
         lay.setSpacing(14)
 
-        rumble_card = SteamCard(
-            "HD 震动 2 测试工作室 & 触觉合成",
-            "GATT 0x0012 3 子帧高刷新 HD 震动引擎；Xbox 模式下支持将双马达信号升频为立体声瞬态冲击。",
-        )
+        self._rm_card = SteamCard(tr("rm.card_title"), tr("rm.card_sub"))
         self.tg_rumble = SteamToggle(self._cfg.enable_rumble)
         self.tg_rumble.toggled.connect(self._sync_config_from_controls)
-        rumble_card.body_layout.addWidget(
-            SteamSettingRow("全局启用 HD 震动 2 反馈", "关闭后将主动发送零振幅制动帧并静音 LRA", self.tg_rumble)
-        )
+        self._row_rumble_en = SteamSettingRow(tr("rm.enable_title"), tr("rm.enable_sub"), self.tg_rumble)
+        self._rm_card.body_layout.addWidget(self._row_rumble_en)
 
         self.seg_xbox_rumble = SteamSegmented(
-            [("hd_stereo", "左右分频立体声"), ("hd_mono", "双频混合"), ("basic", "基础低频")],
+            [
+                ("hd_stereo", tr("rm.algo_stereo")),
+                ("hd_mono", tr("rm.algo_mono")),
+                ("basic", tr("rm.algo_basic")),
+            ],
             self._cfg.xbox_rumble_mode,
         )
         self.seg_xbox_rumble.choiceChanged.connect(self._sync_config_from_controls)
-        rumble_card.body_layout.addWidget(
-            SteamSettingRow("Xbox 震动合成算法", "hd_stereo：左重低频浑厚冲击 / 右高频清脆纹理 + 12ms 瞬态击发", self.seg_xbox_rumble)
-        )
+        self._row_rumble_algo = SteamSettingRow(tr("rm.algo_title"), tr("rm.algo_sub"), self.seg_xbox_rumble)
+        self._rm_card.body_layout.addWidget(self._row_rumble_algo)
 
         test_row = QHBoxLayout()
         test_row.setSpacing(10)
-        for kind, text in (
-            ("left", "左手柄 HD 脉冲"),
-            ("right", "右手柄 HD 脉冲"),
-            ("stereo", "双侧立体声瞬态冲击"),
-            ("click", "LRA 清脆点击Cue"),
+        self._rm_test_btns: dict[str, QPushButton] = {}
+        for kind, tkey in (
+            ("left", "rm.test_left"),
+            ("right", "rm.test_right"),
+            ("stereo", "rm.test_stereo"),
+            ("click", "rm.test_click"),
         ):
-            b = QPushButton(text)
+            b = QPushButton(_qt_btn_text(tr(tkey)))
             b.setProperty("class", "SteamSecondary")
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.clicked.connect(lambda _c, k=kind: self.service.test_rumble(k))
+            self._rm_test_btns[kind] = b
             test_row.addWidget(b)
         test_row.addStretch()
-        rumble_card.body_layout.addLayout(test_row)
-        lay.addWidget(rumble_card)
+        self._rm_card.body_layout.addLayout(test_row)
+        lay.addWidget(self._rm_card)
 
-        map_card = SteamCard(
-            "Xbox 模式按键布局、光学鼠标与背键映射",
-            "以下设置在 Xbox 360 Pro 模式下即时生效；Joy-Con 1 模式保持 Switch 原生键值透传。",
-        )
+        self._map_card = SteamCard(tr("rm.map_title"), tr("rm.map_sub"))
         self.seg_layout = SteamSegmented(
-            [("xbox", "Xbox 物理位置 (下=A, 右=B)"), ("nintendo", "任天堂文字 (A=A, B=B)")],
+            [("xbox", tr("rm.layout_xbox")), ("nintendo", tr("rm.layout_nintendo"))],
             "nintendo" if self._cfg.nintendo_layout else "xbox",
         )
         self.seg_layout.choiceChanged.connect(self._sync_config_from_controls)
-        map_card.body_layout.addWidget(
-            SteamSettingRow("ABXY 键位映射规则", "推荐默认 Xbox 物理位置以保持菜单确认/返回手感一致", self.seg_layout)
-        )
+        self._row_layout = SteamSettingRow(tr("rm.layout_title"), tr("rm.layout_sub"), self.seg_layout)
+        self._map_card.body_layout.addWidget(self._row_layout)
 
         self.cb_gl_map = QComboBox()
         self.cb_gr_map = QComboBox()
-        for code, label in _EXTRA_BTN_LABELS:
+        for code, tkey in _EXTRA_BTN_KEYS:
+            label = tr(tkey)
             self.cb_gl_map.addItem(label, code)
             self.cb_gr_map.addItem(label, code)
         self.cb_gl_map.setCurrentIndex(max(0, self.cb_gl_map.findData(self._cfg.gl_map)))
@@ -876,31 +866,26 @@ class MainWindow(QMainWindow):
         self.cb_gl_map.currentIndexChanged.connect(self._sync_config_from_controls)
         self.cb_gr_map.currentIndexChanged.connect(self._sync_config_from_controls)
 
-        map_card.body_layout.addWidget(
-            SteamSettingRow("GL 左背键自定义映射", "仅支持独立背键报文的官方 Switch 2 握把/Pro 生效；NYXI Hyperion 3 Ultra 请用手柄板载 T + GL 或 KeyLinker 映射", self.cb_gl_map)
-        )
-        map_card.body_layout.addWidget(
-            SteamSettingRow("GR 右背键自定义映射", "仅独立背键报文生效（体感常开时兼作暂停键）；NYXI Hyperion 3 Ultra 请用手柄板载 T + GR 或 KeyLinker 映射", self.cb_gr_map)
-        )
+        self._row_gl = SteamSettingRow(tr("rm.gl_title"), tr("rm.gl_sub"), self.cb_gl_map)
+        self._row_gr = SteamSettingRow(tr("rm.gr_title"), tr("rm.gr_sub"), self.cb_gr_map)
+        self._map_card.body_layout.addWidget(self._row_gl)
+        self._map_card.body_layout.addWidget(self._row_gr)
 
         self.tg_optical_mouse = SteamToggle(self._cfg.optical_mouse)
         self.tg_optical_mouse.toggled.connect(self._sync_config_from_controls)
         self.sl_mouse_sens = SteamSlider(0.10, 2.00, 0.05, self._cfg.optical_mouse_sens, 0.45, lambda v: f"{v:.2f}x")
         self.sl_mouse_sens.valueChangedFloat.connect(self._sync_config_from_slider)
 
-        map_card.body_layout.addWidget(
-            SteamSettingRow("右手光学鼠标模式 (手柄按 C+R 快速开关)", "开启后右手柄滑桌面即控制光标，R=左键 / ZR=右键 / R3=中键 / 右摇杆=滚轮", self.tg_optical_mouse)
-        )
-        map_card.body_layout.addWidget(
-            SteamSettingRow("光学鼠标指针灵敏度", "控制光学传感器相对位移到桌面像素的倍率", self.sl_mouse_sens)
-        )
+        self._row_mouse = SteamSettingRow(tr("rm.mouse_title"), tr("rm.mouse_sub"), self.tg_optical_mouse)
+        self._row_mouse_sens = SteamSettingRow(tr("rm.mouse_sens_title"), tr("rm.mouse_sens_sub"), self.sl_mouse_sens)
+        self._map_card.body_layout.addWidget(self._row_mouse)
+        self._map_card.body_layout.addWidget(self._row_mouse_sens)
 
         self.tg_sr_turbo = SteamToggle(self._cfg.sr_turbo)
         self.tg_sr_turbo.toggled.connect(self._sync_config_from_controls)
-        map_card.body_layout.addWidget(
-            SteamSettingRow("SR 侧键 15Hz 按住连发 (Hold-Turbo)", "按住任一侧 SR 键时，同步按下的动作/肩键/扳机自动 15Hz 连发", self.tg_sr_turbo)
-        )
-        lay.addWidget(map_card)
+        self._row_turbo = SteamSettingRow(tr("rm.turbo_title"), tr("rm.turbo_sub"), self.tg_sr_turbo)
+        self._map_card.body_layout.addWidget(self._row_turbo)
+        lay.addWidget(self._map_card)
 
         lay.addStretch()
         return _make_scroll_page(page)
@@ -911,80 +896,73 @@ class MainWindow(QMainWindow):
         lay.setContentsMargins(24, 16, 24, 24)
         lay.setSpacing(14)
 
-        style_card = SteamCard(
-            "界面设计语言",
-            "两种风格拥有各自完整的布局结构、控件质感与圆角体系，切换后立即生效并自动保存。",
+        self.lang_card = SteamCard(tr("lang.card_title"), tr("lang.card_sub"))
+        self.seg_language = SteamSegmented(
+            [("system", tr("lang.system")), ("zh_CN", "简体中文"), ("en_US", "English")],
+            self._language,
         )
+        self.seg_language.choiceChanged.connect(lambda k: self.apply_language(k, persist=True, animate=True))
+        self.row_language = SteamSettingRow(tr("lang.row_title"), tr("lang.row_sub"), self.seg_language)
+        self.lang_card.body_layout.addWidget(self.row_language)
+        lay.addWidget(self.lang_card)
+
+        self._ap_style_card = SteamCard(tr("ap.style_title"), tr("ap.style_sub"))
         s_row = QHBoxLayout()
         s_row.setSpacing(12)
         self.card_style_glass = AppearancePreviewCard(
             "liquid_glass",
-            "Apple 液态玻璃",
-            "macOS Tahoe 26 规范：悬浮玻璃侧栏 + 分组列表 + 零玻璃叠玻璃",
+            tr("ap.glass_name"),
+            tr("ap.glass_sub"),
             "style_glass",
         )
         self.card_style_steam = AppearancePreviewCard(
             "steam",
-            "Steam 经典",
-            "Big Picture 控制器中心：停靠式顶栏与侧栏，高对比卡片布局",
+            tr("ap.steam_name"),
+            tr("ap.steam_sub"),
             "style_steam",
         )
         self.card_style_glass.clicked.connect(lambda k: self.apply_appearance(ui_theme=k, persist=True, animate=True))
         self.card_style_steam.clicked.connect(lambda k: self.apply_appearance(ui_theme=k, persist=True, animate=True))
         s_row.addWidget(self.card_style_glass)
         s_row.addWidget(self.card_style_steam)
-        style_card.body_layout.addLayout(s_row)
-        lay.addWidget(style_card)
+        self._ap_style_card.body_layout.addLayout(s_row)
+        lay.addWidget(self._ap_style_card)
 
-        mode_card = SteamCard(
-            "明暗外观",
-            "深色与浅色外观同时适用于「Apple 液态玻璃」与「Steam 经典」两种风格，并同步 Windows 标题栏。",
-        )
+        self._ap_mode_card = SteamCard(tr("ap.mode_title"), tr("ap.mode_sub"))
         m_row = QHBoxLayout()
         m_row.setSpacing(12)
         self.card_mode_light = AppearancePreviewCard(
-            "light", "浅色模式", "日光浅灰画布与白色分组面板", "mode_light"
+            "light", tr("ap.mode_light_name"), tr("ap.mode_light_sub"), "mode_light"
         )
         self.card_mode_dark = AppearancePreviewCard(
-            "dark", "深色模式", "低眩光中性石墨暗色画布", "mode_dark"
+            "dark", tr("ap.mode_dark_name"), tr("ap.mode_dark_sub"), "mode_dark"
         )
         self.card_mode_sys = AppearancePreviewCard(
-            "system", "跟随系统", "自动读取 Windows 应用明暗偏好", "mode_system"
+            "system", tr("ap.mode_sys_name"), tr("ap.mode_sys_sub"), "mode_system"
         )
         for c in (self.card_mode_light, self.card_mode_dark, self.card_mode_sys):
             c.clicked.connect(lambda k: self.apply_appearance(color_mode=k, persist=True, animate=True))
             m_row.addWidget(c)
-        mode_card.body_layout.addLayout(m_row)
-        lay.addWidget(mode_card)
+        self._ap_mode_card.body_layout.addLayout(m_row)
+        lay.addWidget(self._ap_mode_card)
 
-        mat_card = SteamCard(
-            "液态玻璃材质",
-            "对应 macOS Tahoe 26.1「系统设置 → 外观 → 液态玻璃」中的 Clear / Tinted 选项。",
-        )
+        self._ap_mat_card = SteamCard(tr("ap.mat_title"), tr("ap.mat_sub"))
         self.seg_glass_variant = SteamSegmented(
-            [("clear", "通透 (Clear)"), ("tinted", "柔和对比 (Tinted)")],
+            [("clear", tr("ap.mat_clear")), ("tinted", tr("ap.mat_tinted"))],
             self._glass_variant,
         )
         self.seg_glass_variant.choiceChanged.connect(
             lambda k: self.apply_appearance(glass_variant=k, persist=True, animate=True)
         )
-        mat_card.body_layout.addWidget(
-            SteamSettingRow(
-                "悬浮侧栏玻璃不透明度",
-                "通透模式保留更多背景光晕折射；柔和对比模式提高侧栏文字对比度",
-                self.seg_glass_variant,
-            )
-        )
+        self._row_mat = SteamSettingRow(tr("ap.mat_row_title"), tr("ap.mat_row_sub"), self.seg_glass_variant)
+        self._ap_mat_card.body_layout.addWidget(self._row_mat)
         self._appearance_summary_lbl = QLabel("")
         self._appearance_summary_lbl.setObjectName("AppearanceSummary")
-        mat_card.body_layout.addWidget(
-            SteamSettingRow(
-                "当前生效配置",
-                "实时解析后的界面语言、明暗极性与材质档位",
-                self._appearance_summary_lbl,
-            )
+        self._row_summary = SteamSettingRow(
+            tr("ap.summary_title"), tr("ap.summary_sub"), self._appearance_summary_lbl
         )
-        lay.addWidget(mat_card)
+        self._ap_mat_card.body_layout.addWidget(self._row_summary)
+        lay.addWidget(self._ap_mat_card)
 
         lay.addStretch()
         return _make_scroll_page(page)
@@ -995,96 +973,94 @@ class MainWindow(QMainWindow):
         lay.setContentsMargins(24, 20, 24, 24)
         lay.setSpacing(14)
 
-        env_card = SteamCard("Windows 环境与驱动组件自检")
+        self._dg_env_card = SteamCard(tr("dg.env_title"))
         self.diag_labels: dict[str, QLabel] = {}
-        for key, title in (
-            ("admin", "Windows 管理员权限"),
-            ("dotnet", "内置 .NET 10 运行时 & HIDMaestro (HmBridge)"),
-            ("vigem", "ViGEmBus 虚拟总线客户端"),
-            ("pnp", "当前虚拟 Joy-Con PnP 设备节点 (VID_057E&PID_2006/2007)"),
+        self._diag_rows: dict[str, SteamSettingRow] = {}
+        for key, tkey in (
+            ("admin", "dg.chk_admin"),
+            ("dotnet", "dg.chk_dotnet"),
+            ("vigem", "dg.chk_vigem"),
+            ("pnp", "dg.chk_pnp"),
         ):
-            val_lbl = QLabel("检测中...")
+            val_lbl = QLabel(tr("dg.checking"))
             val_lbl.setStyleSheet("font-weight: 700; color: #94A3B8;")
             self.diag_labels[key] = val_lbl
-            env_card.body_layout.addWidget(SteamSettingRow(title, "", val_lbl))
+            row = SteamSettingRow(tr(tkey), "", val_lbl)
+            self._diag_rows[key] = row
+            self._dg_env_card.body_layout.addWidget(row)
 
         self.tg_tray = SteamToggle(self._cfg.minimize_to_tray)
         self.tg_tray.toggled.connect(self._sync_config_from_controls)
-        env_card.body_layout.addWidget(
-            SteamSettingRow("点击关闭按钮时最小化到系统托盘", "关闭后点击右上角 X 将立即安全清理并退出程序", self.tg_tray)
-        )
+        self._row_tray = SteamSettingRow(tr("dg.tray_title"), tr("dg.tray_sub"), self.tg_tray)
+        self._dg_env_card.body_layout.addWidget(self._row_tray)
 
         acts = QHBoxLayout()
         acts.setSpacing(10)
-        b_refresh = QPushButton("刷新自检")
-        b_refresh.setProperty("class", "SteamSecondary")
-        b_refresh.clicked.connect(self._refresh_diagnostics_checks_async)
-        b_vigem = QPushButton("一键安装 ViGEmBus 驱动（仅 Xbox 模式）")
-        b_vigem.setProperty("class", "SteamSecondary")
-        b_vigem.clicked.connect(self._on_install_vigembus)
-        b_clean = QPushButton("一键清理残留虚拟手柄节点")
-        b_clean.setProperty("class", "SteamDanger")
-        b_clean.clicked.connect(self.service.cleanup_ghost_devices_async)
-        acts.addWidget(b_refresh)
-        acts.addWidget(b_vigem)
-        acts.addWidget(b_clean)
+        self._dg_btn_refresh = QPushButton(_qt_btn_text(tr("dg.btn_refresh")))
+        self._dg_btn_refresh.setProperty("class", "SteamSecondary")
+        self._dg_btn_refresh.clicked.connect(self._refresh_diagnostics_checks_async)
+        self._dg_btn_vigem = QPushButton(_qt_btn_text(tr("dg.btn_vigem")))
+        self._dg_btn_vigem.setProperty("class", "SteamSecondary")
+        self._dg_btn_vigem.clicked.connect(self._on_install_vigembus)
+        self._dg_btn_clean = QPushButton(_qt_btn_text(tr("dg.btn_clean")))
+        self._dg_btn_clean.setProperty("class", "SteamDanger")
+        self._dg_btn_clean.clicked.connect(self.service.cleanup_ghost_devices_async)
+        acts.addWidget(self._dg_btn_refresh)
+        acts.addWidget(self._dg_btn_vigem)
+        acts.addWidget(self._dg_btn_clean)
         acts.addStretch()
-        env_card.body_layout.addLayout(acts)
-        lay.addWidget(env_card)
+        self._dg_env_card.body_layout.addLayout(acts)
+        lay.addWidget(self._dg_env_card)
 
-        log_card = SteamCard("实时运行日志")
+        self._dg_log_card = SteamCard(tr("dg.log_title"))
         self.log_console = QPlainTextEdit()
         self.log_console.setObjectName("LogConsole")
         self.log_console.setReadOnly(True)
         self.log_console.setMinimumHeight(240)
-        log_card.body_layout.addWidget(self.log_console)
+        self._dg_log_card.body_layout.addWidget(self.log_console)
 
         log_btns = QHBoxLayout()
-        b_clr = QPushButton("清空日志")
-        b_clr.setProperty("class", "SteamSecondary")
-        b_clr.clicked.connect(self.service.clear_logs)
-        b_copy = QPushButton("复制日志")
-        b_copy.setProperty("class", "SteamSecondary")
-        b_copy.clicked.connect(lambda: QApplication.clipboard().setText(self.log_console.toPlainText()))
-        log_btns.addWidget(b_clr)
-        log_btns.addWidget(b_copy)
+        self._dg_btn_clr = QPushButton(_qt_btn_text(tr("dg.btn_clear_log")))
+        self._dg_btn_clr.setProperty("class", "SteamSecondary")
+        self._dg_btn_clr.clicked.connect(self.service.clear_logs)
+        self._dg_btn_copy = QPushButton(_qt_btn_text(tr("dg.btn_copy_log")))
+        self._dg_btn_copy.setProperty("class", "SteamSecondary")
+        self._dg_btn_copy.clicked.connect(lambda: QApplication.clipboard().setText(self.log_console.toPlainText()))
+        log_btns.addWidget(self._dg_btn_clr)
+        log_btns.addWidget(self._dg_btn_copy)
         log_btns.addStretch()
-        log_card.body_layout.addLayout(log_btns)
-        lay.addWidget(log_card)
+        self._dg_log_card.body_layout.addLayout(log_btns)
+        lay.addWidget(self._dg_log_card)
 
-        self.about_card = SteamCard(
-            "关于 TwinBridge",
-            "原生 Windows 10/11 蓝牙 LE 分体手柄桥接工具 · 基于 GPL-3.0 协议免费开源",
-        )
+        self.about_card = SteamCard(tr("dg.about_title"), tr("dg.about_sub"))
         license_badge = QLabel("GPL-3.0")
         license_badge.setObjectName("ModeBadge")
-        self.about_card.body_layout.addWidget(
-            SteamSettingRow(
-                f"TwinBridge v{__version__}",
-                "开源免费软件。如果 TwinBridge 对你有帮助，欢迎给项目点 Star 或自愿赞赏支持持续维护。",
-                license_badge,
-            )
+        self._row_about = SteamSettingRow(
+            f"TwinBridge v{__version__}",
+            tr("dg.about_row_sub"),
+            license_badge,
         )
+        self.about_card.body_layout.addWidget(self._row_about)
 
         about_btns = QHBoxLayout()
         about_btns.setContentsMargins(0, 4, 0, 0)
         about_btns.setSpacing(10)
-        self.btn_about_repo = QPushButton("GitHub 主页")
+        self.btn_about_repo = QPushButton(_qt_btn_text(tr("dg.btn_repo")))
         self.btn_about_repo.setProperty("class", "SteamSecondary")
         self.btn_about_repo.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_about_repo.setToolTip(REPO_URL)
         self.btn_about_repo.clicked.connect(lambda: self._open_external_url(REPO_URL))
 
-        self.btn_about_issues = QPushButton("反馈问题")
+        self.btn_about_issues = QPushButton(_qt_btn_text(tr("dg.btn_issues")))
         self.btn_about_issues.setProperty("class", "SteamSecondary")
         self.btn_about_issues.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_about_issues.setToolTip(ISSUES_URL)
         self.btn_about_issues.clicked.connect(lambda: self._open_external_url(ISSUES_URL))
 
-        self.btn_about_sponsor = QPushButton("支持项目 ☕")
+        self.btn_about_sponsor = QPushButton(_qt_btn_text(tr("dg.btn_sponsor")))
         self.btn_about_sponsor.setProperty("class", "SteamSecondary")
         self.btn_about_sponsor.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_about_sponsor.setToolTip("查看微信支付 / 支付宝赞赏码与 Ko-fi 链接")
+        self.btn_about_sponsor.setToolTip(tr("dg.btn_sponsor_tip"))
         self.btn_about_sponsor.clicked.connect(self._show_sponsor_dialog)
 
         about_btns.addWidget(self.btn_about_repo)
@@ -1102,26 +1078,30 @@ class MainWindow(QMainWindow):
 
     def _show_sponsor_dialog(self) -> None:
         dlg = self._build_sponsor_dialog()
-        dlg.exec()
+        try:
+            dlg.exec()
+        finally:
+            dlg.setParent(None)
+            dlg.deleteLater()
 
     def _open_external_url(self, url: str) -> bool:
         ok = QDesktopServices.openUrl(QUrl(url))
         if not ok:
-            self.service.append_log(f"[About] 无法打开外部链接: {url}")
+            self.service.append_log(tr("dg.open_url_err_fmt", url=url))
         return ok
 
     def _collect_diagnostics_dict(self) -> dict:
         admin_ok = is_admin()
         try:
             dotnet_exe, hm_dll, _, _ = resolve_hidmaestro_assets()
-            dotnet_res = (True, f"✓ 就绪 ({Path(dotnet_exe).name} / {Path(hm_dll).name})")
+            dotnet_res = (True, (Path(dotnet_exe).name, Path(hm_dll).name))
         except Exception as exc:
-            dotnet_res = (False, f"✕ 缺失: {exc}")
+            dotnet_res = (False, str(exc))
         try:
             import vgamepad  # noqa: F401
-            vigem_res = (True, "✓ ViGEmClient.dll 已加载")
+            vigem_res = (True, "")
         except Exception as exc:
-            vigem_res = (False, f"✕ 不可用: {exc}")
+            vigem_res = (False, str(exc))
         pnp_cnt = count_own_devices()
         return {"admin": admin_ok, "dotnet": dotnet_res, "vigem": vigem_res, "pnp": pnp_cnt}
 
@@ -1138,19 +1118,25 @@ class MainWindow(QMainWindow):
         ok_fg = "#15803D" if (t.is_glass and not t.is_dark) else t.success
         warn_fg = "#92400E" if (t.is_glass and not t.is_dark) else t.warning
         if res["admin"]:
-            self.diag_labels["admin"].setText("✓ 已激活 (Administrator)")
+            self.diag_labels["admin"].setText(tr("dg.admin_ok"))
             self.diag_labels["admin"].setStyleSheet(f"color: {ok_fg}; font-weight: 700;")
         else:
-            self.diag_labels["admin"].setText("✕ 非管理员（创建 Joy-Con 1 会触发 UAC）")
+            self.diag_labels["admin"].setText(tr("dg.admin_warn"))
             self.diag_labels["admin"].setStyleSheet(f"color: {warn_fg}; font-weight: 700;")
-        ok_dn, msg_dn = res["dotnet"]
-        self.diag_labels["dotnet"].setText(msg_dn)
+        ok_dn, info_dn = res["dotnet"]
+        if ok_dn:
+            self.diag_labels["dotnet"].setText(tr("dg.dotnet_ok_fmt", dotnet=info_dn[0], hm=info_dn[1]))
+        else:
+            self.diag_labels["dotnet"].setText(tr("dg.dotnet_missing_fmt", err=info_dn))
         self.diag_labels["dotnet"].setStyleSheet(f"color: {ok_fg if ok_dn else t.danger}; font-weight: 700;")
-        ok_vg, msg_vg = res["vigem"]
-        self.diag_labels["vigem"].setText(msg_vg)
+        ok_vg, info_vg = res["vigem"]
+        if ok_vg:
+            self.diag_labels["vigem"].setText(tr("dg.vigem_ok"))
+        else:
+            self.diag_labels["vigem"].setText(tr("dg.vigem_missing_fmt", err=info_vg))
         self.diag_labels["vigem"].setStyleSheet(f"color: {ok_fg if ok_vg else t.danger}; font-weight: 700;")
         cnt = int(res["pnp"])
-        self.diag_labels["pnp"].setText(f"{cnt} 个节点")
+        self.diag_labels["pnp"].setText(tr("dg.pnp_fmt", cnt=cnt))
         self.diag_labels["pnp"].setStyleSheet(
             f"color: {t.accent_text}; font-weight: 700;" if cnt > 0 else f"color: {t.text_secondary}; font-weight: 700;"
         )
@@ -1163,7 +1149,7 @@ class MainWindow(QMainWindow):
         def _work() -> None:
             try:
                 if not (dest.exists() and dest.stat().st_size > 1_000_000):
-                    self.service.append_log("[ViGEmBus] 正在下载官方驱动安装包 v1.22.0 ...")
+                    self.service.append_log(tr("dg.vigem_dl"))
                     req = urllib.request.Request(url, headers={"User-Agent": "TwinBridge-Installer"})
                     with urllib.request.urlopen(req, timeout=60) as resp, open(dest, "wb") as out:
                         while True:
@@ -1171,10 +1157,10 @@ class MainWindow(QMainWindow):
                             if not chunk:
                                 break
                             out.write(chunk)
-                self.service.append_log(f"[ViGEmBus] 下载完成，正在启动安装向导: {dest}")
+                self.service.append_log(tr("dg.vigem_launch_fmt", path=dest))
                 os.startfile(str(dest))
             except Exception as exc:
-                self.service.append_log(f"[ViGEmBus] 自动下载失败 ({exc})，已为你打开官方发布页...")
+                self.service.append_log(tr("dg.vigem_fail_fmt", err=exc))
                 try:
                     os.startfile(page_url)
                 except Exception:
@@ -1198,21 +1184,23 @@ class MainWindow(QMainWindow):
 
     def _setup_tray(self) -> None:
         self.tray = QSystemTrayIcon(self._app_icon, self)
-        self.tray.setToolTip("TwinBridge — 分体蓝牙手柄桥接工具")
+        self.tray.setToolTip(tr("app.tray_tooltip"))
         menu = ThemedTrayMenu(self._tokens, self)
         self._tray_menu = menu
         self._last_tray_state_key: Optional[tuple] = None
 
-        act_show = QAction("显示主界面", self)
-        act_jc1 = QAction("切换到 Joy-Con (L/R) 模式", self)
-        act_xb = QAction("切换到 Xbox 360 Pro 模式", self)
-        act_rumble = QAction("测试双侧 HD 震动", self)
-        act_quit = QAction("安全清理并退出", self)
+        act_show = QAction(_qt_btn_text(tr("tray.show")), self)
+        act_jc1 = QAction(_qt_btn_text(tr("tray.mode_jc1")), self)
+        act_xb = QAction(_qt_btn_text(tr("tray.mode_xbox")), self)
+        act_rumble = QAction(_qt_btn_text(tr("tray.rumble")), self)
+        act_lang = QAction(_qt_btn_text(tr("lang.tray_switch")), self)
+        act_quit = QAction(_qt_btn_text(tr("tray.quit")), self)
 
         act_show.triggered.connect(self._restore_from_tray)
         act_jc1.triggered.connect(lambda: self._on_mode_requested("joycon1"))
         act_xb.triggered.connect(lambda: self._on_mode_requested("xbox"))
         act_rumble.triggered.connect(lambda: self.service.test_rumble("stereo"))
+        act_lang.triggered.connect(self._toggle_language_quick)
         act_quit.triggered.connect(self.quit_safely)
 
         menu.addAction(act_show)
@@ -1220,11 +1208,11 @@ class MainWindow(QMainWindow):
         menu.addAction(act_jc1)
         menu.addAction(act_xb)
         menu.addSeparator()
-        act_theme_steam = QAction("皮肤：Steam 经典", self)
-        act_theme_glass = QAction("皮肤：Apple 液态玻璃", self)
-        act_mode_light = QAction("外观：浅色模式", self)
-        act_mode_dark = QAction("外观：深色模式", self)
-        act_mode_sys = QAction("外观：跟随系统", self)
+        act_theme_steam = QAction(_qt_btn_text(tr("tray.theme_steam")), self)
+        act_theme_glass = QAction(_qt_btn_text(tr("tray.theme_glass")), self)
+        act_mode_light = QAction(_qt_btn_text(tr("tray.color_light")), self)
+        act_mode_dark = QAction(_qt_btn_text(tr("tray.color_dark")), self)
+        act_mode_sys = QAction(_qt_btn_text(tr("tray.color_system")), self)
         act_theme_steam.triggered.connect(lambda: self.apply_appearance(ui_theme="steam", persist=True, animate=True))
         act_theme_glass.triggered.connect(lambda: self.apply_appearance(ui_theme="liquid_glass", persist=True, animate=True))
         act_mode_light.triggered.connect(lambda: self.apply_appearance(color_mode="light", persist=True, animate=True))
@@ -1236,6 +1224,7 @@ class MainWindow(QMainWindow):
         menu.addAction(act_mode_dark)
         menu.addAction(act_mode_sys)
         menu.addSeparator()
+        menu.addAction(act_lang)
         menu.addAction(act_rumble)
         menu.addSeparator()
         menu.addAction(act_quit)
@@ -1244,6 +1233,7 @@ class MainWindow(QMainWindow):
         self._tray_mode_acts = {"joycon1": act_jc1, "xbox": act_xb}
         self._tray_theme_acts = {"liquid_glass": act_theme_glass, "steam": act_theme_steam}
         self._tray_color_acts = {"light": act_mode_light, "dark": act_mode_dark, "system": act_mode_sys}
+        self._tray_act_lang = act_lang
         self._tray_act_rumble = act_rumble
         self._tray_act_quit = act_quit
 
@@ -1257,7 +1247,8 @@ class MainWindow(QMainWindow):
             return
         cur_mode = mode if mode is not None else self.service.get_snapshot(include_logs=False).mode
         t = self._tokens
-        state_key = (cur_mode, t.ui_theme, t.is_dark, t.glass_variant, self._color_mode)
+        lang = get_language()
+        state_key = (cur_mode, t.ui_theme, t.is_dark, t.glass_variant, self._color_mode, lang)
         if state_key == self._last_tray_state_key:
             return
         self._last_tray_state_key = state_key
@@ -1272,6 +1263,7 @@ class MainWindow(QMainWindow):
             act.setIcon(ico_check if self._ui_theme == key else ico_blank)
         for key, act in self._tray_color_acts.items():
             act.setIcon(ico_check if self._color_mode == key else ico_blank)
+        self._tray_act_lang.setIcon(make_menu_icon("globe", QColor(t.text_secondary), white))
         self._tray_act_rumble.setIcon(make_menu_icon("rumble", QColor(t.text_secondary), white))
         self._tray_act_quit.setIcon(make_menu_icon("power", QColor(t.danger), white))
 
@@ -1327,12 +1319,12 @@ class MainWindow(QMainWindow):
 
         t = get_theme_tokens(self._ui_theme, self._color_mode, self._glass_variant)
         self._tokens = t
-        style_title = "Apple 液态玻璃" if t.is_glass else "Steam 经典"
-        pol_title = "深色" if t.is_dark else "浅色"
+        style_title = tr("app.style_glass") if t.is_glass else tr("app.style_steam")
+        pol_title = tr("app.polarity_dark") if t.is_dark else tr("app.polarity_light")
 
         self.setUpdatesEnabled(False)
         try:
-            self.setWindowTitle(f"TwinBridge — {style_title} · {pol_title}")
+            self.setWindowTitle(tr("app.win_title_fmt", style=style_title, polarity=pol_title))
             dwm_ok = sync_windows_backdrop(int(self.winId()), t)
             self._root.set_dwm_active(dwm_ok)
 
@@ -1345,13 +1337,13 @@ class MainWindow(QMainWindow):
                 self._nav_rail_lay.setContentsMargins(22, 24, 22, 26)
                 self._nav_rail_lay.setSpacing(4)
                 self._sb_footer_lay.setContentsMargins(0, 0, 0, 0)
-                self._nav_sec_lbl.setText("导航")
+                self._nav_sec_lbl.setText(tr("app.nav_sec_glass"))
             else:
-                self._nav_rail.setFixedWidth(215)
+                self._nav_rail.setFixedWidth(232)
                 self._nav_rail_lay.setContentsMargins(0, 14, 0, 14)
                 self._nav_rail_lay.setSpacing(2)
                 self._sb_footer_lay.setContentsMargins(12, 0, 12, 0)
-                self._nav_sec_lbl.setText("控制器设置")
+                self._nav_sec_lbl.setText(tr("app.nav_sec_steam"))
 
             qss = build_theme_stylesheet(t)
             qss_key = (t.ui_theme, t.is_dark, t.glass_variant)
@@ -1366,8 +1358,11 @@ class MainWindow(QMainWindow):
             self._header_bar.apply_tokens(t)
             self._nav_rail.apply_tokens(t)
 
-            # Header / toolbar title text (styles come from consolidated top-level QSS)
-            self._mac_title_lbl.setText(_NAV_DEFS[self.stack.currentIndex()][2])
+            # Header / toolbar title & globe icons
+            self._mac_title_lbl.setText(tr(_NAV_DEFS[self.stack.currentIndex()][2]))
+            globe_icon = make_nav_icon("globe", QColor(t.text_primary), 14)
+            self._hdr_lang_btn.setIcon(globe_icon)
+            self._mac_lang_btn.setIcon(globe_icon)
 
             for w in self._token_widgets:
                 w.apply_tokens(t)
@@ -1385,8 +1380,12 @@ class MainWindow(QMainWindow):
             self.card_mode_sys.set_selected(self._color_mode == "system", animate=animate)
             self.seg_glass_variant.set_current(self._glass_variant, emit=False, animate=animate)
             self.seg_glass_variant.setEnabled(t.is_glass)
-            g_txt = "通透 Clear" if self._glass_variant == "clear" else "柔和 Tinted"
-            cm_txt = {"dark": "深色", "light": "浅色", "system": f"跟随系统 ({pol_title})"}[self._color_mode]
+            g_txt = tr("app.glass_clear") if self._glass_variant == "clear" else tr("app.glass_tinted")
+            cm_txt = {
+                "dark": tr("app.summary_dark"),
+                "light": tr("app.summary_light"),
+                "system": tr("app.summary_system_fmt", polarity=pol_title),
+            }[self._color_mode]
             self._appearance_summary_lbl.setText(f"{style_title} · {cm_txt}" + (f" · {g_txt}" if t.is_glass else ""))
 
             self._refresh_nav_icons()
@@ -1426,6 +1425,255 @@ class MainWindow(QMainWindow):
                 self._cfg.color_mode = self._color_mode
                 self._cfg.glass_variant = self._glass_variant
                 self.service.apply_config(self._cfg, persist_now=True)
+
+    def _toggle_language_quick(self) -> None:
+        target = "en_US" if get_language() == "zh_CN" else "zh_CN"
+        self.apply_language(target, persist=True, animate=True)
+
+    def apply_language(
+        self,
+        language: str,
+        persist: bool = True,
+        animate: bool = False,
+    ) -> None:
+        lang_pref = language if language in VALID_LANGUAGES else "system"
+        can_anim = bool(animate and self.isVisible() and self._root.height() > 20)
+        old_pm = _render_widget_layer(self._root) if can_anim else None
+
+        self._language = lang_pref
+        set_language(lang_pref)
+        self.setUpdatesEnabled(False)
+        try:
+            self.retranslate_ui()
+        finally:
+            self.setUpdatesEnabled(True)
+        self.update()
+
+        if can_anim and old_pm is not None:
+            new_pm = _render_widget_layer(self._root)
+            self._root_overlay.start_transition(
+                old_pm,
+                new_pm,
+                self._root.rect(),
+                duration_ms=170,
+                slide_px=0.0,
+            )
+
+        if persist and self._cfg.language != lang_pref:
+            self._cfg.language = lang_pref
+            self.service.apply_config(self._cfg, persist_now=True)
+
+    def retranslate_ui(self) -> None:
+        t = self._tokens
+        style_title = tr("app.style_glass") if t.is_glass else tr("app.style_steam")
+        pol_title = tr("app.polarity_dark") if t.is_dark else tr("app.polarity_light")
+        self.setWindowTitle(tr("app.win_title_fmt", style=style_title, polarity=pol_title))
+
+        # Header & Mac toolbar
+        self._hdr_title.setText(tr("app.steam_title"))
+        self._hdr_sub.setText(tr("app.steam_sub"))
+        self._mac_title_lbl.setText(tr(_NAV_DEFS[self.stack.currentIndex()][2]))
+        globe_icon = make_nav_icon("globe", QColor(t.text_primary), 14)
+        for btn in (self._hdr_lang_btn, self._mac_lang_btn):
+            btn.setText(_qt_btn_text(tr("lang.quick_btn")))
+            btn.setToolTip(tr("lang.quick_tip"))
+            btn.setIcon(globe_icon)
+        if is_admin():
+            self._admin_widget.setText(tr("hdr.admin_steam"))
+            self._mac_admin_widget.setText(tr("hdr.admin_mac"))
+        else:
+            self._admin_widget.setText(_qt_btn_text(tr("hdr.relaunch_steam")))
+            self._mac_admin_widget.setText(_qt_btn_text(tr("hdr.relaunch_mac")))
+
+        # Sidebar
+        self._sb_brand_sub.setText(tr("app.sb_brand_sub"))
+        self._nav_sec_lbl.setText(tr("app.nav_sec_glass") if t.is_glass else tr("app.nav_sec_steam"))
+        self._sb_recal_btn.setText(_qt_btn_text(tr("sb.recal")))
+        self._sb_quit_btn.setText(_qt_btn_text(tr("sb.quit")))
+        self._last_nav_icon_key = None
+        self._refresh_nav_icons()
+
+        # Tab 1: Overview
+        self.side_card_l.retranslate_ui()
+        self.side_card_r.retranslate_ui()
+        self._ov_mode_card.set_texts(tr("ov.mode_title"), tr("ov.mode_sub"))
+        self.mode_card_jc1.set_content(
+            tr("mode.jc1_badge"),
+            tr("mode.jc1_title"),
+            [tr("mode.jc1_b1"), tr("mode.jc1_b2"), tr("mode.jc1_b3")],
+        )
+        self.mode_card_xbox.set_content(
+            tr("mode.xbox_badge"),
+            tr("mode.xbox_title"),
+            [tr("mode.xbox_b1"), tr("mode.xbox_b2"), tr("mode.xbox_b3")],
+        )
+        self._ov_guide_card.set_texts(tr("ov.guide_title"))
+        self._guide_tip_lbl.setText(tr("ov.guide_tip"))
+        self._ov_btn_recal.setText(_qt_btn_text(tr("ov.btn_recal")))
+        self._ov_btn_rumble.setText(_qt_btn_text(tr("ov.btn_rumble")))
+        self._ov_btn_disc.setText(_qt_btn_text(tr("ov.btn_disconnect")))
+        self._row_sync_ble.set_texts(tr("ov.sync_title"), tr("ov.sync_sub"))
+
+        # Tab 2: Input Test
+        self._in_diag_card.set_texts(tr("in.diag_title"), tr("in.diag_sub"))
+        self._in_scope_card.set_texts(tr("in.scope_title"))
+        self.diagram_widget.update()
+        self.scope_test.update()
+
+        # Tab 3: Calibration
+        self._cal_card.set_texts(tr("cal.card_title"), tr("cal.card_sub"))
+        self._row_phys.set_texts(tr("cal.phys_title"), tr("cal.phys_sub"))
+        self._row_jc1_db.set_texts(tr("cal.jc1_db_title"), tr("cal.jc1_db_sub"))
+        self._row_xbox_dz.set_texts(tr("cal.xbox_dz_title"), tr("cal.xbox_dz_sub"))
+        self._row_xbox_curve.set_texts(tr("cal.xbox_curve_title"), tr("cal.xbox_curve_sub"))
+        self._cal_btn_recal.setText(_qt_btn_text(tr("cal.btn_recal")))
+        self._imu_card.set_texts(tr("cal.imu_title"), tr("cal.imu_sub"))
+        self.seg_gyro_mode.set_option_labels(
+            {"off": tr("cal.gyro_off"), "ads": tr("cal.gyro_ads"), "always": tr("cal.gyro_always")}
+        )
+        self.seg_gyro_target.set_option_labels(
+            {"stick": tr("cal.gyro_target_stick"), "mouse": tr("cal.gyro_target_mouse")}
+        )
+        self._row_gyro_mode.set_texts(tr("cal.gyro_mode_title"), tr("cal.gyro_mode_sub"))
+        self._row_gyro_target.set_texts(tr("cal.gyro_target_title"), tr("cal.gyro_target_sub"))
+        self._row_gyro_sens.set_texts(tr("cal.gyro_sens_title"), tr("cal.gyro_sens_sub"))
+        self._row_gyro_anti.set_texts(tr("cal.gyro_anti_title"), tr("cal.gyro_anti_sub"))
+        self.scope_cal.update()
+        self.imu_widget.update()
+
+        # Tab 4: Rumble & Mapping
+        self._rm_card.set_texts(tr("rm.card_title"), tr("rm.card_sub"))
+        self._row_rumble_en.set_texts(tr("rm.enable_title"), tr("rm.enable_sub"))
+        self.seg_xbox_rumble.set_option_labels(
+            {
+                "hd_stereo": tr("rm.algo_stereo"),
+                "hd_mono": tr("rm.algo_mono"),
+                "basic": tr("rm.algo_basic"),
+            }
+        )
+        self._row_rumble_algo.set_texts(tr("rm.algo_title"), tr("rm.algo_sub"))
+        for kind, tkey in (
+            ("left", "rm.test_left"),
+            ("right", "rm.test_right"),
+            ("stereo", "rm.test_stereo"),
+            ("click", "rm.test_click"),
+        ):
+            self._rm_test_btns[kind].setText(_qt_btn_text(tr(tkey)))
+        self._map_card.set_texts(tr("rm.map_title"), tr("rm.map_sub"))
+        self.seg_layout.set_option_labels(
+            {"xbox": tr("rm.layout_xbox"), "nintendo": tr("rm.layout_nintendo")}
+        )
+        self._row_layout.set_texts(tr("rm.layout_title"), tr("rm.layout_sub"))
+        for cb in (self.cb_gl_map, self.cb_gr_map):
+            cb.blockSignals(True)
+            for i, (_code, tkey) in enumerate(_EXTRA_BTN_KEYS):
+                cb.setItemText(i, tr(tkey))
+            cb.blockSignals(False)
+        self._row_gl.set_texts(tr("rm.gl_title"), tr("rm.gl_sub"))
+        self._row_gr.set_texts(tr("rm.gr_title"), tr("rm.gr_sub"))
+        self._row_mouse.set_texts(tr("rm.mouse_title"), tr("rm.mouse_sub"))
+        self._row_mouse_sens.set_texts(tr("rm.mouse_sens_title"), tr("rm.mouse_sens_sub"))
+        self._row_turbo.set_texts(tr("rm.turbo_title"), tr("rm.turbo_sub"))
+
+        # Slider reset buttons
+        reset_txt = tr("common.default")
+        for sl in (
+            self.sl_phys_travel,
+            self.sl_jc1_deadband,
+            self.sl_xbox_deadzone,
+            self.sl_xbox_curve,
+            self.sl_gyro_sens,
+            self.sl_gyro_anti_dz,
+            self.sl_mouse_sens,
+        ):
+            sl.set_reset_text(reset_txt)
+
+        # Tab 5: Appearance & Language
+        self.lang_card.set_texts(tr("lang.card_title"), tr("lang.card_sub"))
+        self.row_language.set_texts(tr("lang.row_title"), tr("lang.row_sub"))
+        self.seg_language.set_option_labels(
+            {"system": tr("lang.system"), "zh_CN": tr("lang.zh_CN"), "en_US": tr("lang.en_US")}
+        )
+        self.seg_language.set_current(self._language, emit=False, animate=False)
+        self._ap_style_card.set_texts(tr("ap.style_title"), tr("ap.style_sub"))
+        self.card_style_glass.set_texts(tr("ap.glass_name"), tr("ap.glass_sub"))
+        self.card_style_steam.set_texts(tr("ap.steam_name"), tr("ap.steam_sub"))
+        self._ap_mode_card.set_texts(tr("ap.mode_title"), tr("ap.mode_sub"))
+        self.card_mode_light.set_texts(tr("ap.mode_light_name"), tr("ap.mode_light_sub"))
+        self.card_mode_dark.set_texts(tr("ap.mode_dark_name"), tr("ap.mode_dark_sub"))
+        self.card_mode_sys.set_texts(tr("ap.mode_sys_name"), tr("ap.mode_sys_sub"))
+        self._ap_mat_card.set_texts(tr("ap.mat_title"), tr("ap.mat_sub"))
+        self.seg_glass_variant.set_option_labels(
+            {"clear": tr("ap.mat_clear"), "tinted": tr("ap.mat_tinted")}
+        )
+        self._row_mat.set_texts(tr("ap.mat_row_title"), tr("ap.mat_row_sub"))
+        self._row_summary.set_texts(tr("ap.summary_title"), tr("ap.summary_sub"))
+        g_txt = tr("app.glass_clear") if self._glass_variant == "clear" else tr("app.glass_tinted")
+        cm_txt = {
+            "dark": tr("app.summary_dark"),
+            "light": tr("app.summary_light"),
+            "system": tr("app.summary_system_fmt", polarity=pol_title),
+        }[self._color_mode]
+        self._appearance_summary_lbl.setText(f"{style_title} · {cm_txt}" + (f" · {g_txt}" if t.is_glass else ""))
+
+        # Tab 6: Diagnostics & About
+        self._dg_env_card.set_texts(tr("dg.env_title"))
+        for key, tkey in (
+            ("admin", "dg.chk_admin"),
+            ("dotnet", "dg.chk_dotnet"),
+            ("vigem", "dg.chk_vigem"),
+            ("pnp", "dg.chk_pnp"),
+        ):
+            self._diag_rows[key].set_texts(tr(tkey))
+        self._row_tray.set_texts(tr("dg.tray_title"), tr("dg.tray_sub"))
+        self._dg_btn_refresh.setText(_qt_btn_text(tr("dg.btn_refresh")))
+        self._dg_btn_vigem.setText(_qt_btn_text(tr("dg.btn_vigem")))
+        self._dg_btn_clean.setText(_qt_btn_text(tr("dg.btn_clean")))
+        self._dg_log_card.set_texts(tr("dg.log_title"))
+        self._dg_btn_clr.setText(_qt_btn_text(tr("dg.btn_clear_log")))
+        self._dg_btn_copy.setText(_qt_btn_text(tr("dg.btn_copy_log")))
+        self.about_card.set_texts(tr("dg.about_title"), tr("dg.about_sub"))
+        self._row_about.set_texts(f"TwinBridge v{__version__}", tr("dg.about_row_sub"))
+        self.btn_about_repo.setText(_qt_btn_text(tr("dg.btn_repo")))
+        self.btn_about_issues.setText(_qt_btn_text(tr("dg.btn_issues")))
+        self.btn_about_sponsor.setText(_qt_btn_text(tr("dg.btn_sponsor")))
+        self.btn_about_sponsor.setToolTip(tr("dg.btn_sponsor_tip"))
+        if self._diag_cache is None:
+            for lbl in self.diag_labels.values():
+                lbl.setText(tr("dg.checking"))
+        else:
+            self._restyle_diagnostics_labels()
+
+        # Tray menu texts & dynamic status snapshot
+        snap = self.service.get_snapshot(include_logs=False)
+        if hasattr(self, "_tray_menu"):
+            self.tray.setToolTip(tr("app.tray_tooltip"))
+            self._tray_act_show.setText(_qt_btn_text(tr("tray.show")))
+            self._tray_mode_acts["joycon1"].setText(_qt_btn_text(tr("tray.mode_jc1")))
+            self._tray_mode_acts["xbox"].setText(_qt_btn_text(tr("tray.mode_xbox")))
+            self._tray_theme_acts["liquid_glass"].setText(_qt_btn_text(tr("tray.theme_glass")))
+            self._tray_theme_acts["steam"].setText(_qt_btn_text(tr("tray.theme_steam")))
+            self._tray_color_acts["light"].setText(_qt_btn_text(tr("tray.color_light")))
+            self._tray_color_acts["dark"].setText(_qt_btn_text(tr("tray.color_dark")))
+            self._tray_color_acts["system"].setText(_qt_btn_text(tr("tray.color_system")))
+            self._tray_act_lang.setText(_qt_btn_text(tr("lang.tray_switch")))
+            self._tray_act_rumble.setText(_qt_btn_text(tr("tray.rumble")))
+            self._tray_act_quit.setText(_qt_btn_text(tr("tray.quit")))
+            self._last_tray_state_key = None
+            self._refresh_tray_menu_state(mode=snap.mode)
+
+        # Force refresh of dynamic header / overview telemetry
+        self._last_hdr_mode_txt = ""
+        self._last_hdr_side_txt = {"L": "", "R": ""}
+        self._last_hdr_side_state = {"L": None, "R": None}
+        self._last_vis_fp = None
+        self._update_header(snap)
+        self.side_card_l.update_side(snap.left)
+        self.side_card_r.update_side(snap.right)
+        self.mode_card_jc1.set_state(snap.mode == "joycon1", snap.backend_ready, snap.switching_mode)
+        self.mode_card_xbox.set_state(snap.mode == "xbox", snap.backend_ready, snap.switching_mode)
+        if snap.backend_error:
+            self.backend_err_banner.setText(tr("mode.err_prefix", err=snap.backend_error))
 
     def _on_mode_requested(self, mode_key: str) -> None:
         self._cfg.mode = "joycon1" if mode_key == "joycon1" else "xbox"
@@ -1499,7 +1747,7 @@ class MainWindow(QMainWindow):
             self.mode_card_jc1.set_state(snap.mode == "joycon1", snap.backend_ready, snap.switching_mode)
             self.mode_card_xbox.set_state(snap.mode == "xbox", snap.backend_ready, snap.switching_mode)
             if snap.backend_error:
-                err_txt = f"后端提示：{snap.backend_error}"
+                err_txt = tr("mode.err_prefix", err=snap.backend_error)
                 if self.backend_err_banner.text() != err_txt:
                     self.backend_err_banner.setText(err_txt)
                 if not self.backend_err_banner.isVisible():
@@ -1557,14 +1805,14 @@ class MainWindow(QMainWindow):
         t = self._tokens
         mname = "Joy-Con (L/R)" if snap.mode == "joycon1" else "Xbox 360 Pro"
         if snap.switching_mode:
-            mode_txt = f"切换中: {mname}..."
+            mode_txt = tr("hdr.mode_switching", name=mname)
         elif snap.backend_ready:
-            mode_txt = f"{mname} ✓"
+            mode_txt = tr("hdr.mode_ready", name=mname)
         else:
-            mode_txt = f"{mname} (初始化)"
+            mode_txt = tr("hdr.mode_init", name=mname)
         if mode_txt != self._last_hdr_mode_txt:
             self._last_hdr_mode_txt = mode_txt
-            self.hdr_mode_pill.setText(f"模式: {mode_txt}")
+            self.hdr_mode_pill.setText(tr("hdr.mode_prefix", mode=mode_txt))
             self._mac_mode_pill.setText(mode_txt)
 
         for side, pills, st in (
@@ -1572,15 +1820,15 @@ class MainWindow(QMainWindow):
             ("R", (self.hdr_r_pill, self._mac_r_pill), snap.right),
         ):
             if st.connected:
-                hz = f"{st.hz:.0f}Hz" if st.hz > 0 else "在线"
+                hz = f"{st.hz:.0f}Hz" if st.hz > 0 else tr("hdr.side_online")
                 bat = f" {st.battery_pct}%{'⚡' if st.charging else ''}" if st.battery_pct >= 0 else ""
-                txt = f"{side}: ● {hz}{bat}"
+                txt = tr("hdr.side_connected_fmt", side=side, hz=hz, bat=bat)
                 state_kind = "connected"
             elif st.connecting:
-                txt = f"{side}: 握手中"
+                txt = tr("hdr.side_connecting_fmt", side=side)
                 state_kind = "connecting"
             else:
-                txt = f"{side}: 待唤醒"
+                txt = tr("hdr.side_idle_fmt", side=side)
                 state_kind = "idle"
 
             if txt != self._last_hdr_side_txt[side]:
@@ -1618,7 +1866,7 @@ class MainWindow(QMainWindow):
             self.hide()
             self.tray.showMessage(
                 "TwinBridge",
-                "程序已最小化到系统托盘并保持后台运行，右键托盘图标可安全退出。",
+                tr("app.tray_min_msg"),
                 QSystemTrayIcon.MessageIcon.Information,
                 2500,
             )

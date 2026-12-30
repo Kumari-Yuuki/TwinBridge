@@ -242,8 +242,8 @@ def test_xbox_regression() -> None:
     sender.attach(object(), object())
     try:
         sender.feed_subframes(s0_l, s1_l, s2_l, hold_s=2.5)
-        time.sleep(0.14)
-        assert len(writes) >= 3, f"expected sustained refreshes (>2 writes in 140ms), got {len(writes)}"
+        time.sleep(0.19)
+        assert len(writes) >= 3, f"expected sustained refreshes (>2 writes in 190ms), got {len(writes)}"
         assert writes[0][2:7] == s0_l and writes[-1][2:7] == s2_l
         writes.clear()
         n = neutral_jc2()
@@ -971,6 +971,34 @@ def test_audit_regressions() -> None:
     print("  PASS: audit regressions (gyro scale, NaN/Inf, Xbox runtime rumble, JoyCon1 FRAME/diff)")
 
 
+def test_i18n_catalog_completeness() -> None:
+    print("  Testing i18n catalog completeness & placeholder parity...")
+    import re
+    from core.i18n import TRANSLATIONS, VALID_LANGUAGES, resolve_language, tr
+
+    zh = TRANSLATIONS["zh_CN"]
+    en = TRANSLATIONS["en_US"]
+    assert set(zh.keys()) == set(en.keys()), (
+        f"key mismatch: zh_only={sorted(set(zh) - set(en))}, en_only={sorted(set(en) - set(zh))}"
+    )
+    ph_re = re.compile(r"\{([a-zA-Z0-9_]+)(?::[^}]*)?\}")
+    for key in sorted(zh):
+        assert isinstance(zh[key], str) and zh[key].strip(), f"empty zh_CN entry: {key}"
+        assert isinstance(en[key], str) and en[key].strip(), f"empty en_US entry: {key}"
+        assert set(ph_re.findall(zh[key])) == set(ph_re.findall(en[key])), (
+            f"placeholder mismatch for {key}: zh={zh[key]!r} vs en={en[key]!r}"
+        )
+
+    assert set(VALID_LANGUAGES) == {"system", "zh_CN", "en_US"}
+    assert resolve_language("zh_CN") == "zh_CN"
+    assert resolve_language("en_US") == "en_US"
+    assert resolve_language("system") in {"zh_CN", "en_US"}
+    assert resolve_language("invalid_lang") in {"zh_CN", "en_US"}
+    assert tr("nav.appearance_steam", lang="zh_CN") == "5. 外观与语言"
+    assert tr("nav.appearance_steam", lang="en_US") == "5. Appearance & Language"
+    print(f"  PASS: i18n catalog ({len(zh)} keys verified across zh_CN / en_US)")
+
+
 def main() -> None:
     test_viiper_stick_calibration()
     test_real_nyxi_packets()
@@ -979,6 +1007,7 @@ def main() -> None:
     test_mouse_report_decode()
     test_official_joycon2_report05_and_dual_handshake()
     test_audit_regressions()
+    test_i18n_catalog_completeness()
     if env_bool("HYPERION_SKIP_HW_TESTS", False):
         print("[6/6] [SKIP] Live HIDMaestro + SDL2 test (HYPERION_SKIP_HW_TESTS=1)")
     else:

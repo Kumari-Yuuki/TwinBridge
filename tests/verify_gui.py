@@ -73,6 +73,7 @@ def test_config_roundtrip() -> None:
             ui_theme="liquid_glass",
             color_mode="light",
             glass_variant="tinted",
+            language="en_US",
         )
         save_config(cfg, cfg_file)
         loaded = load_config(cfg_file)
@@ -84,6 +85,7 @@ def test_config_roundtrip() -> None:
             ui_theme="neon_pink",
             color_mode="sepia",
             glass_variant="frosty",
+            language="fr_FR",
             phys_travel=100,
             deadzone=0.99,
             gyro_sens=99.0,
@@ -92,6 +94,7 @@ def test_config_roundtrip() -> None:
         assert bad.ui_theme == "steam"
         assert bad.color_mode == "dark"
         assert bad.glass_variant == "clear"
+        assert bad.language == "system"
         assert bad.phys_travel == 500
         assert bad.deadzone == 0.30
         assert bad.gyro_sens == 8.0
@@ -452,13 +455,19 @@ def test_bridge_service_hotswap_and_gui(preview_dir: Path | None = None) -> None
     assert not win._tray_menu._tokens.is_glass and win._tray_menu._tokens.is_dark
     win._on_tray_about_to_show()
 
-    # Verify About TwinBridge card on diagnostics page (intercept URL opener to avoid launching a browser)
+    # Verify bilingual live switching & About TwinBridge / SponsorDialog (explicit locale for CI runners)
+    import re
+    from PyQt6.QtWidgets import QComboBox, QLabel, QPushButton
+
+    cjk_re = re.compile(r"[\u4e00-\u9fff]")
+    win.apply_language("zh_CN", persist=False, animate=False)
     win.select_page(5, animate=False)
     QApplication.processEvents()
     assert win.about_card is not None
     assert win.btn_about_repo.text() == "GitHub 主页"
     assert win.btn_about_issues.text() == "反馈问题"
     assert win.btn_about_sponsor.text() == "支持项目 ☕"
+    assert win._nav_buttons[4].text() == "5. 外观与语言"
     assert KOFI_URL == "https://ko-fi.com/kumariyuuki", f"unexpected KOFI_URL: {KOFI_URL}"
     opened_urls: list[str] = []
     orig_open_url = win._open_external_url
@@ -466,17 +475,74 @@ def test_bridge_service_hotswap_and_gui(preview_dir: Path | None = None) -> None
         win._open_external_url = lambda url: (opened_urls.append(url), True)[1]
         win.btn_about_repo.click()
         win.btn_about_issues.click()
-        dlg = win._build_sponsor_dialog()
+        dlg_zh = win._build_sponsor_dialog()
         try:
-            assert not dlg.wechat_pixmap.isNull(), "sponsor-wechat.png missing in SponsorDialog"
-            assert not dlg.alipay_pixmap.isNull(), "sponsor-alipay.png missing in SponsorDialog"
-            dlg.btn_kofi.click()
-            dlg.btn_github_sponsor.click()
+            assert not dlg_zh.wechat_pixmap.isNull(), "sponsor-wechat.png missing in SponsorDialog"
+            assert not dlg_zh.alipay_pixmap.isNull(), "sponsor-alipay.png missing in SponsorDialog"
+            assert dlg_zh.btn_kofi.text() == "Ko-fi 海外赞赏 ☕"
+            dlg_zh.btn_kofi.click()
+            dlg_zh.btn_github_sponsor.click()
         finally:
-            dlg.close()
+            dlg_zh.close()
+            dlg_zh.setParent(None)
+            dlg_zh.deleteLater()
+            QApplication.processEvents()
     finally:
         win._open_external_url = orig_open_url
     assert opened_urls == [REPO_URL, ISSUES_URL, KOFI_URL, SPONSOR_URL], f"unexpected about URLs: {opened_urls}"
+
+    # Switch live to English and verify zero leaked Chinese characters across all 6 tabs, tray menu, & SponsorDialog
+    win.apply_language("en_US", persist=True, animate=False)
+    assert svc.config.language == "en_US"
+    assert win.btn_about_repo.text() == "GitHub Repo"
+    assert win.btn_about_issues.text() == "Report Issue"
+    assert win.btn_about_sponsor.text() == "Support ☕"
+    assert win._nav_buttons[4].text() == "5. Appearance && Language"
+    assert win._sb_quit_btn.text() == "Disconnect && Quit"
+    assert win._tray_act_quit.text() == "Clean Up && Quit"
+    assert win._hdr_lang_btn.text() == "中文" and win._mac_lang_btn.text() == "中文"
+    assert win._tray_act_lang.text() == "Language: 简体中文"
+    leaked: list[str] = []
+    for tab_i in range(win.stack.count()):
+        win.select_page(tab_i, animate=False)
+        win._on_tick()
+        QApplication.processEvents()
+        for w in win.findChildren((QLabel, QPushButton, QComboBox)):
+            if w in (win._hdr_lang_btn, win._mac_lang_btn):
+                continue
+            if isinstance(w, QComboBox):
+                for ci in range(w.count()):
+                    txt = w.itemText(ci)
+                    if cjk_re.search(txt):
+                        leaked.append(f"tab{tab_i}:combo:{txt}")
+            else:
+                txt = w.text()
+                if txt == "简体中文":
+                    continue
+                if cjk_re.search(txt):
+                    leaked.append(f"tab{tab_i}:{w.objectName()}:{txt}")
+    for act in win._tray_menu.actions():
+        if not act.isSeparator() and act is not win._tray_act_lang and cjk_re.search(act.text()):
+            leaked.append(f"tray:{act.text()}")
+    dlg_en = win._build_sponsor_dialog()
+    try:
+        assert dlg_en.btn_kofi.text() == "Support on Ko-fi ☕"
+        for w in dlg_en.findChildren((QLabel, QPushButton)):
+            if cjk_re.search(w.text()):
+                leaked.append(f"sponsor:{w.text()}")
+    finally:
+        dlg_en.close()
+        dlg_en.setParent(None)
+        dlg_en.deleteLater()
+        QApplication.processEvents()
+    assert not leaked, f"Leaked Chinese text in en_US mode: {leaked}"
+
+    # Verify quick language toggle persists cleanly
+    win._toggle_language_quick()
+    assert svc.config.language == "zh_CN" and win._hdr_lang_btn.text() == "EN"
+    win._toggle_language_quick()
+    assert svc.config.language == "en_US" and win._hdr_lang_btn.text() == "中文"
+    print("  PASS: live bilingual switching & zero CJK leak in en_US mode")
 
     # Hot-swap to Joy-Con 1 (HIDMaestro)
     if skip_hw:

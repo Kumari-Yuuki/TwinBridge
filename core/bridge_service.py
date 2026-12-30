@@ -16,6 +16,7 @@ from .backend_joycon1 import JoyCon1Backend
 from .backend_xbox import XboxBackend
 from .config_store import BridgeConfig, load_config, save_config
 from .device_cleanup import cleanup_joycon1_devices, is_admin
+from .i18n import tr
 from .jc2_protocol import NyxiBleManager, ParsedSideFrame
 from .rumble_hd import (
     JC2_HF_FREQ,
@@ -182,7 +183,7 @@ class BridgeService:
     def start(self) -> None:
         if self._stopped:
             return
-        self.append_log(f"正在初始化服务（目标模式: {self.config.mode}）...")
+        self.append_log(tr("svc.init_fmt", mode=self.config.mode))
         if self.enable_ble and self._ble_thread is None:
             self._ble_ready_event.clear()
             self._ble_thread = threading.Thread(
@@ -212,7 +213,7 @@ class BridgeService:
         try:
             loop.run_until_complete(self._ble.run(stop_ev))
         except Exception as exc:
-            self.append_log(f"[BLE] 事件循环异常: {exc}")
+            self.append_log(tr("svc.ble_loop_err_fmt", err=exc))
         finally:
             try:
                 loop.run_until_complete(loop.shutdown_asyncgens())
@@ -224,7 +225,7 @@ class BridgeService:
         cfg = self.config
         if mode == "joycon1":
             if not is_admin():
-                self.append_log("[提示] 当前非管理员权限，启动 HmBridge 时将请求 UAC 提权")
+                self.append_log(tr("svc.admin_hint"))
             return JoyCon1Backend(
                 phys_travel=cfg.phys_travel,
                 stick_deadband=cfg.stick_deadband,
@@ -277,18 +278,18 @@ class BridgeService:
             self._persist_config_snapshot(cfg_snap)
 
             if old_backend is not None:
-                self.append_log("正在卸载上一个虚拟手柄后端...")
+                self.append_log(tr("svc.stopping_old"))
                 try:
                     old_backend.close()
                 except Exception as exc:
-                    self.append_log(f"[警告] 关闭旧后端时出错: {exc}")
+                    self.append_log(tr("svc.close_old_warn_fmt", err=exc))
 
             try:
                 backend = self._build_backend(mode)
                 ready = backend._started if isinstance(backend, JoyCon1Backend) else True
                 err = ""
                 if isinstance(backend, JoyCon1Backend) and not ready:
-                    err = "HIDMaestro 虚拟 Joy-Con 1 启动失败（请确认管理员权限与 .NET 组件）"
+                    err = tr("svc.jc1_fail")
                     try:
                         backend.close()
                     except Exception:
@@ -309,7 +310,7 @@ class BridgeService:
                                     self._ble.addresses.get(side, ""),
                                 )
                             except Exception as exc:
-                                self.append_log(f"[{side}] 重绑后端失败: {exc}")
+                                self.append_log(tr("svc.rebind_err_fmt", side=side, err=exc))
 
                 with self._lock:
                     self._backend = backend_to_store
@@ -319,23 +320,20 @@ class BridgeService:
 
                 if ready:
                     name = "Joy-Con (L/R) [HIDMaestro]" if mode == "joycon1" else "Xbox 360 Pro [ViGEmBus]"
-                    self.append_log(f"后端已就绪: {name}")
+                    self.append_log(tr("svc.backend_ready_fmt", name=name))
                 else:
-                    self.append_log(f"[错误] {err}")
+                    self.append_log(tr("svc.error_fmt", err=err))
                 return ready
             except Exception as exc:
                 err_msg = str(exc)
                 if mode == "xbox" and ("BUS_NOT_FOUND" in err_msg.upper() or "VIGEM" in err_msg.upper()):
-                    err_msg = (
-                        "未检测到 ViGEmBus 驱动（仅 Xbox 360 模式需要；Joy-Con 1 模式可直接开箱使用）。"
-                        "请到「系统诊断与日志」点击一键安装 ViGEmBus 驱动。"
-                    )
+                    err_msg = tr("svc.vigem_missing")
                 with self._lock:
                     self._backend = None
                     self._backend_ready = False
                     self._backend_error = err_msg
                     self._switching_mode = False
-                self.append_log(f"[错误] 后端初始化异常: {err_msg}")
+                self.append_log(tr("svc.backend_init_err_fmt", err=err_msg))
                 return False
 
     def switch_mode_async(self, new_mode: str) -> None:
@@ -439,43 +437,43 @@ class BridgeService:
                     self._backend.gyro.bias_gy = 0.0
                     self._backend.gyro.bias_gz = 0.0
                     self._backend.gyro.reset()
-        self.append_log("已重置左右摇杆归零中心与陀螺仪零偏，静止瞬间将自动重新锁定。")
+        self.append_log(tr("svc.recal_done"))
 
     def test_rumble(self, kind: str = "stereo") -> None:
         if not self.config.enable_rumble:
-            self.append_log("[震动测试] 请先开启 HD 震动反馈开关")
+            self.append_log(tr("svc.rumble_disabled"))
             return
         if kind == "left":
             s0 = encode_jc2(0.45 * 65535.0, 0.85 * 65535.0, hf_freq=JC2_HF_FREQ, lf_freq=0x108)
             s1 = encode_jc2(0.25 * 65535.0, 0.70 * 65535.0, hf_freq=JC2_HF_FREQ, lf_freq=0x102)
             s2 = encode_jc2(0.15 * 65535.0, 0.50 * 65535.0, hf_freq=JC2_HF_FREQ, lf_freq=JC2_LF_FREQ)
             get_sender("left").feed_subframes(s0, s1, s2, hold_s=0.35)
-            self.append_log("已向左手柄发送 HD 震动脉冲")
+            self.append_log(tr("svc.rumble_left"))
         elif kind == "right":
             s0 = encode_jc2(0.85 * 65535.0, 0.40 * 65535.0, hf_freq=0x19B, lf_freq=JC2_LF_FREQ)
             s1 = encode_jc2(0.70 * 65535.0, 0.25 * 65535.0, hf_freq=0x18B, lf_freq=JC2_LF_FREQ)
             s2 = encode_jc2(0.50 * 65535.0, 0.15 * 65535.0, hf_freq=JC2_HF_FREQ, lf_freq=JC2_LF_FREQ)
             get_sender("right").feed_subframes(s0, s1, s2, hold_s=0.35)
-            self.append_log("已向右手柄发送 HD 震动脉冲")
+            self.append_log(tr("svc.rumble_right"))
         elif kind == "click":
             n = neutral_jc2()
             hi = XboxHdRumbleSynthesizer.make_click_cue(1)[0][0]
             get_sender("left").feed_subframes(hi, n, n, hold_s=0.12)
             get_sender("right").feed_subframes(hi, n, n, hold_s=0.12)
-            self.append_log("已发送双侧 LRA 清脆触觉点击")
+            self.append_log(tr("svc.rumble_click"))
         else:
             synth = XboxHdRumbleSynthesizer(mode="hd_stereo")
             subs = synth.synthesize(220, 190)
             for side_key, ble_key in (("L", "left"), ("R", "right")):
                 s0, s1, s2 = subs[side_key]
                 get_sender(ble_key).feed_subframes(s0, s1, s2, hold_s=0.45)
-            self.append_log("已发送双侧立体声 HD 震动瞬态测试")
+            self.append_log(tr("svc.rumble_stereo"))
 
     def disconnect_ble(self) -> None:
         loop = self._ble_loop
         if loop is None or loop.is_closed():
             return
-        self.append_log("正在断开已连接的蓝牙手柄...")
+        self.append_log(tr("svc.disconnecting"))
         fut = asyncio.run_coroutine_threadsafe(self._ble.disconnect_all(), loop)
         try:
             fut.result(timeout=3.0)
@@ -484,7 +482,7 @@ class BridgeService:
 
     def cleanup_ghost_devices_async(self) -> None:
         def _work() -> None:
-            self.append_log("正在清理 HIDMaestro 进程与残留虚拟 Joy-Con 节点...")
+            self.append_log(tr("svc.cleanup_start"))
             with self._swap_lock:
                 backend = self._backend
                 was_jc1 = isinstance(backend, JoyCon1Backend)
@@ -497,9 +495,9 @@ class BridgeService:
                     except Exception:
                         pass
                 rem = cleanup_joycon1_devices()
-                self.append_log(f"清理完成，当前系统残留 VID_057E&PID_2006/2007 节点数: {rem}")
+                self.append_log(tr("svc.cleanup_done_fmt", cnt=rem))
                 if was_jc1 and not self._stopped:
-                    self.append_log("正在重新拉起 Joy-Con 1 虚拟设备...")
+                    self.append_log(tr("svc.restarting_jc1"))
             if self._current_mode == "joycon1" and not self._stopped:
                 self.switch_mode("joycon1", force=True)
 
@@ -508,7 +506,7 @@ class BridgeService:
         t.start()
 
     def _handle_connect(self, side: str, client, loop: asyncio.AbstractEventLoop, addr: str) -> None:
-        self.append_log(f"[{side}] BLE 已连接 ({addr})")
+        self.append_log(tr("svc.ble_connected_fmt", side=side, addr=addr))
         with self._lock:
             self._sides[side].connected = True
             self._sides[side].connecting = False
@@ -518,7 +516,7 @@ class BridgeService:
             backend.on_connect(side, client, loop, addr)
 
     def _handle_disconnect(self, side: str, addr: str) -> None:
-        self.append_log(f"[{side}] BLE 已断开 ({addr})")
+        self.append_log(tr("svc.ble_disconnected_fmt", side=side, addr=addr))
         with self._lock:
             self._sides[side] = SideTelemetry()
             backend = self._backend

@@ -1,0 +1,671 @@
+"""Lightweight zero-dependency i18n catalog for TwinBridge (Simplified Chinese / English)."""
+
+from __future__ import annotations
+
+import ctypes
+import locale
+import os
+import sys
+from typing import Optional
+
+VALID_LANGUAGES = ("system", "zh_CN", "en_US")
+SUPPORTED_LOCALES = ("zh_CN", "en_US")
+
+_active_language: str = "zh_CN"
+
+
+def detect_windows_language() -> str:
+    """Detect OS UI language (zh* -> zh_CN, everything else -> en_US)."""
+    if sys.platform == "win32":
+        try:
+            lang_id = int(ctypes.windll.kernel32.GetUserDefaultUILanguage())
+            if (lang_id & 0x3FF) == 0x04:
+                return "zh_CN"
+            return "en_US"
+        except Exception:
+            pass
+
+    for env_key in ("LC_ALL", "LC_MESSAGES", "LANG"):
+        raw = os.environ.get(env_key, "")
+        if raw:
+            if raw.lower().startswith("zh"):
+                return "zh_CN"
+            return "en_US"
+
+    try:
+        loc = locale.getlocale()[0] or ""
+        if loc.lower().startswith("zh"):
+            return "zh_CN"
+    except Exception:
+        pass
+    return "en_US"
+
+
+def resolve_language(pref: str) -> str:
+    """Resolve user language preference ('system' | 'zh_CN' | 'en_US') to concrete locale."""
+    if pref in SUPPORTED_LOCALES:
+        return pref
+    return detect_windows_language()
+
+
+def set_language(pref: str) -> str:
+    """Set active runtime language and return the resolved concrete locale."""
+    global _active_language
+    _active_language = resolve_language(pref)
+    return _active_language
+
+
+def get_language() -> str:
+    """Return the currently active resolved locale ('zh_CN' or 'en_US')."""
+    return _active_language
+
+
+TRANSLATIONS: dict[str, dict[str, str]] = {
+    "zh_CN": {
+        # App / Window / Styles
+        "app.steam_title": "TwinBridge 控制器中心",
+        "app.steam_sub": "官方 Joy-Con 2 & NYXI Hyperion 3 Ultra · 6轴IMU + HD震动2",
+        "app.win_title_fmt": "TwinBridge — {style} · {polarity}",
+        "app.style_glass": "Apple 液态玻璃",
+        "app.style_steam": "Steam 经典",
+        "app.polarity_dark": "深色",
+        "app.polarity_light": "浅色",
+        "app.glass_clear": "通透 Clear",
+        "app.glass_tinted": "柔和 Tinted",
+        "app.summary_system_fmt": "跟随系统 ({polarity})",
+        "app.summary_dark": "深色",
+        "app.summary_light": "浅色",
+        "app.sb_brand_sub": "macOS Tahoe 风格",
+        "app.nav_sec_glass": "导航",
+        "app.nav_sec_steam": "控制器设置",
+        "app.tray_tooltip": "TwinBridge — 分体蓝牙手柄桥接工具",
+        "app.tray_min_msg": "程序已最小化到系统托盘并保持后台运行，右键托盘图标可安全退出。",
+        # Language switcher
+        "lang.card_title": "界面语言",
+        "lang.card_sub": "支持中英双语实时切换；默认跟随 Windows 显示语言。",
+        "lang.row_title": "显示语言",
+        "lang.row_sub": "无需重启，切换后所有页面、托盘菜单与弹窗立即生效",
+        "lang.system": "跟随系统",
+        "lang.zh_CN": "简体中文",
+        "lang.en_US": "English",
+        "lang.quick_btn": "EN",
+        "lang.quick_tip": "切换为英文 (Switch to English)",
+        "lang.tray_switch": "切换语言：English",
+        # Navigation destinations
+        "nav.overview_steam": "1. 概览与模式",
+        "nav.overview_mac": "概览与模式",
+        "nav.input_steam": "2. 按键与输入测试",
+        "nav.input_mac": "输入测试",
+        "nav.calibration_steam": "3. 摇杆与陀螺仪校准",
+        "nav.calibration_mac": "摇杆与体感",
+        "nav.rumble_steam": "4. HD震动与按键映射",
+        "nav.rumble_mac": "震动与映射",
+        "nav.appearance_steam": "5. 外观与语言",
+        "nav.appearance_mac": "外观与语言",
+        "nav.diagnostics_steam": "6. 系统诊断与日志",
+        "nav.diagnostics_mac": "系统诊断",
+        # Common / Header / Sidebar footer
+        "common.default": "默认",
+        "common.close": "关闭",
+        "hdr.mode_prefix": "模式: {mode}",
+        "hdr.mode_switching": "切换中: {name}...",
+        "hdr.mode_ready": "{name} ✓",
+        "hdr.mode_init": "{name} (初始化)",
+        "hdr.side_online": "在线",
+        "hdr.side_connected_fmt": "{side}: ● {hz}{bat}",
+        "hdr.side_connecting_fmt": "{side}: 握手中",
+        "hdr.side_idle_fmt": "{side}: 待唤醒",
+        "hdr.admin_steam": "🛡 管理员",
+        "hdr.admin_mac": "管理员",
+        "hdr.relaunch_steam": "⚠ 管理员重启",
+        "hdr.relaunch_mac": "提权重启",
+        "sb.recal": "重置摇杆 / 零偏",
+        "sb.quit": "安全断开并退出",
+        # Extra button mapping labels
+        "btn_map.ls": "左摇杆按下 (L3)",
+        "btn_map.rs": "右摇杆按下 (R3)",
+        "btn_map.a": "Xbox A 键",
+        "btn_map.b": "Xbox B 键",
+        "btn_map.x": "Xbox X 键",
+        "btn_map.y": "Xbox Y 键",
+        "btn_map.lb": "左肩键 (LB)",
+        "btn_map.rb": "右肩键 (RB)",
+        "btn_map.none": "禁用",
+        # Side status card
+        "side.left_title": "左手柄 (L)",
+        "side.right_title": "右手柄 (R)",
+        "side.connected": "● 已连接",
+        "side.handshaking": "◐ 握手中...",
+        "side.idle": "○ 等待唤醒",
+        "side.charging_tag": " ⚡充电中",
+        "side.meta_fmt": "MAC: {addr}  |  回报率: {hz}  |  电量: {bat}",
+        "side.pkt_fmt": "已接收包数: {pkts}  |  原始摇杆: ({rx}, {ry})",
+        # Mode cards
+        "mode.jc1_badge": "HIDMaestro · VID 057E / PID 2006·2007",
+        "mode.jc1_title": "Nintendo Switch Joy-Con (L/R) 原生模式",
+        "mode.jc1_b1": "模拟两只独立真机描述符 Joy-Con 1 (170B)，Steam 自动组合为 Joy-Con (L/R)",
+        "mode.jc1_b2": "viiper 摇杆标定：中心 2048 / 行程 2047 / 物理拉伸 900 / 死区 96",
+        "mode.jc1_b3": "完整 6 轴 IMU (SDL 全 6 个传感器可用) + HD 震动 2，适合 Steam / 模拟器",
+        "mode.xbox_badge": "ViGEmBus Pro · XInput 增强",
+        "mode.xbox_title": "Xbox 360 Pro 增强模式",
+        "mode.xbox_b1": "兼容几乎所有 PC/Steam 游戏，无需额外配置即可直接开玩",
+        "mode.xbox_b2": "独家 3 子帧 HD 震动 2 左右立体声合成 + 2D 真正圆形摇杆死区",
+        "mode.xbox_b3": "支持 C 键体感瞄准 (off/ads/always)、C+R 光学鼠标、Capture 截图、SR 连发",
+        "mode.switching": "● 正在切换...",
+        "mode.active": "● 当前激活",
+        "mode.error": "● 启动异常",
+        "mode.standby": "备用模式",
+        "mode.btn_active": "✓ 已激活",
+        "mode.btn_switch": "切换到此模式",
+        "mode.err_prefix": "后端提示：{err}",
+        # Tab 1: Overview
+        "ov.mode_title": "虚拟输出模式切换 (Steam / 原生模拟)",
+        "ov.mode_sub": "支持在线无缝热切换：无需关闭窗口或重连蓝牙即可在 Joy-Con (L/R) 与 Xbox 360 Pro 间切换。",
+        "ov.guide_title": "连接说明与快捷操作",
+        "ov.guide_tip": (
+            "1. 官方 Joy-Con 2 请长按滑轨内侧 SYNC 键 3 秒至跑马灯闪烁；NYXI Hyperion 3 Ultra 轻按任意键唤醒即可自动连接；\n"
+            "2. 本程序只建立轻量 GATT 通信，绝不发送 0x15 覆写配对信息，原本配对好的 Switch 2 主机可随时无缝切回；\n"
+            "3. Xbox 模式下快捷键：短按 C 键循环体感瞄准，按住 C + R 开关桌面光学鼠标，截图键映射为 Steam F12。"
+        ),
+        "ov.btn_recal": "立即归零摇杆与陀螺仪",
+        "ov.btn_rumble": "测试双侧 HD 震动",
+        "ov.btn_disconnect": "断开当前蓝牙手柄",
+        "ov.sync_title": "左右手柄回报率同步锁定（推荐开启）",
+        "ov.sync_sub": "开启后自动将左右手柄对齐到相同 BLE 连接间隔（15ms / ~67Hz），保证双手手感一致；关闭后左手可独立跑原生 10ms (100Hz)",
+        # Tab 2: Input Test
+        "in.diag_title": "设备输入与按键实时测试",
+        "in.diag_sub": "按下手柄任意键、肩键、背键 (GL/GR)、侧键 (SL/SR) 或拨动摇杆，下方矢量图示将实时点亮。",
+        "in.scope_title": "双摇杆输出监视器 (橙圈=原始12位读数, 蓝/红实心点=校准后输出)",
+        # Visualizers
+        "vis.no_buttons": "未按下任何按键",
+        "vis.capture_short": "截图",
+        "vis.optical_mouse_on": "光学鼠标已启用",
+        "vis.pressed_fmt": "当前按下: {buttons}",
+        "vis.left_stick": "左摇杆 L",
+        "vis.right_stick": "右摇杆 R",
+        "vis.imu_left": "左手柄 6轴 IMU",
+        "vis.imu_right": "右手柄 6轴 IMU",
+        "vis.gyro_wave": "实时角速度波形 (Gx / Gy / Gz)",
+        "vis.gyro_footer_fmt": "Xbox 体感={mode} | 自动零偏=({bx:+.2f}, {by:+.2f}, {bz:+.2f})°/s",
+        # Tab 3: Calibration
+        "cal.card_title": "摇杆行程与死区标定",
+        "cal.card_sub": "所有滑块修改都会即时应用到底层驱动并自动保存到 config.json。",
+        "cal.phys_title": "物理行程标定 (phys_travel)",
+        "cal.phys_sub": "双模式通用：严格按设定行程缩放至 100% 满幅（默认 900；调小如 750 摇杆更灵敏）",
+        "cal.jc1_db_title": "Joy-Con 1 中心死区 (12-bit LSB)",
+        "cal.jc1_db_sub": "viiper 方案默认 96；若完全无漂移可调小至 48",
+        "cal.xbox_dz_title": "Xbox 2D 圆形径向死区",
+        "cal.xbox_dz_sub": "真圆形极坐标死区，避免十字方向吸附，推荐 0.02（0.00 为零软件死区）",
+        "cal.xbox_curve_title": "Xbox 摇杆响应曲线指数 (Gamma)",
+        "cal.xbox_curve_sub": "1.00=线性，>1.00 中心更细腻，适合 FPS 精准微调",
+        "cal.btn_recal": "立即重新捕获静止中心与陀螺仪零偏",
+        "cal.imu_title": "6 轴 IMU 传感器监视与 Xbox 体感瞄准",
+        "cal.imu_sub": "Joy-Con 1 模式下原生直通 6 轴数据到 Steam/SDL；Xbox 模式下支持体感映射右摇杆或桌面鼠标。",
+        "cal.gyro_off": "关闭",
+        "cal.gyro_ads": "仅 ZL 开镜",
+        "cal.gyro_always": "常开",
+        "cal.gyro_target_stick": "映射右摇杆",
+        "cal.gyro_target_mouse": "桌面相对鼠标",
+        "cal.gyro_mode_title": "Xbox 体感瞄准模式 (手柄短按 C 键可切换)",
+        "cal.gyro_mode_sub": "支持随时在手柄上通过 C 键切换并触发触觉点击提示",
+        "cal.gyro_target_title": "Xbox 体感输出目标",
+        "cal.gyro_target_sub": "映射右摇杆兼容所有手柄游戏；桌面相对鼠标适合直接射击/桌面",
+        "cal.gyro_sens_title": "体感瞄准灵敏度",
+        "cal.gyro_sens_sub": "数值越大转动视角越快（默认 2.5x）",
+        "cal.gyro_anti_title": "右摇杆反死区 (Anti-Deadzone)",
+        "cal.gyro_anti_sub": "抵消游戏内置摇杆死区，提升体感小幅度瞄准跟手度",
+        # Tab 4: Rumble & Mapping
+        "rm.card_title": "HD 震动 2 测试工作室 & 触觉合成",
+        "rm.card_sub": "GATT 0x0012 3 子帧高刷新 HD 震动引擎；Xbox 模式下支持将双马达信号升频为立体声瞬态冲击。",
+        "rm.enable_title": "全局启用 HD 震动 2 反馈",
+        "rm.enable_sub": "关闭后将主动发送零振幅制动帧并静音 LRA",
+        "rm.algo_stereo": "左右分频立体声",
+        "rm.algo_mono": "双频混合",
+        "rm.algo_basic": "基础低频",
+        "rm.algo_title": "Xbox 震动合成算法",
+        "rm.algo_sub": "hd_stereo：左重低频浑厚冲击 / 右高频清脆纹理 + 12ms 瞬态击发",
+        "rm.test_left": "左手柄 HD 脉冲",
+        "rm.test_right": "右手柄 HD 脉冲",
+        "rm.test_stereo": "双侧立体声瞬态冲击",
+        "rm.test_click": "LRA 清脆点击 Cue",
+        "rm.map_title": "Xbox 模式按键布局、光学鼠标与背键映射",
+        "rm.map_sub": "以下设置在 Xbox 360 Pro 模式下即时生效；Joy-Con 1 模式保持 Switch 原生键值透传。",
+        "rm.layout_xbox": "Xbox 物理位置 (下=A, 右=B)",
+        "rm.layout_nintendo": "任天堂文字 (A=A, B=B)",
+        "rm.layout_title": "ABXY 键位映射规则",
+        "rm.layout_sub": "推荐默认 Xbox 物理位置以保持菜单确认/返回手感一致",
+        "rm.gl_title": "GL 左背键自定义映射",
+        "rm.gl_sub": "仅支持独立背键报文的官方 Switch 2 握把/Pro 生效；NYXI Hyperion 3 Ultra 请用手柄板载 T + GL 或 KeyLinker 映射",
+        "rm.gr_title": "GR 右背键自定义映射",
+        "rm.gr_sub": "仅独立背键报文生效（体感常开时兼作暂停键）；NYXI Hyperion 3 Ultra 请用手柄板载 T + GR 或 KeyLinker 映射",
+        "rm.mouse_title": "右手光学鼠标模式 (手柄按 C+R 快速开关)",
+        "rm.mouse_sub": "开启后右手柄滑桌面即控制光标，R=左键 / ZR=右键 / R3=中键 / 右摇杆=滚轮",
+        "rm.mouse_sens_title": "光学鼠标指针灵敏度",
+        "rm.mouse_sens_sub": "控制光学传感器相对位移到桌面像素的倍率",
+        "rm.turbo_title": "SR 侧键 15Hz 按住连发 (Hold-Turbo)",
+        "rm.turbo_sub": "按住任一侧 SR 键时，同步按下的动作/肩键/扳机自动 15Hz 连发",
+        # Tab 5: Appearance & Language
+        "ap.style_title": "界面设计语言",
+        "ap.style_sub": "两种风格拥有各自完整的布局结构、控件质感与圆角体系，切换后立即生效并自动保存。",
+        "ap.glass_name": "Apple 液态玻璃",
+        "ap.glass_sub": "macOS Tahoe 26 规范：悬浮玻璃侧栏 + 分组列表 + 零玻璃叠玻璃",
+        "ap.steam_name": "Steam 经典",
+        "ap.steam_sub": "客户端设置风格：停靠式直角顶栏与侧栏，高对比卡片布局",
+        "ap.mode_title": "明暗外观",
+        "ap.mode_sub": "深色与浅色外观同时适用于「Apple 液态玻璃」与「Steam 经典」两种风格，并同步 Windows 标题栏。",
+        "ap.mode_light_name": "浅色模式",
+        "ap.mode_light_sub": "日光浅灰画布与白色分组面板",
+        "ap.mode_dark_name": "深色模式",
+        "ap.mode_dark_sub": "低眩光中性石墨暗色画布",
+        "ap.mode_sys_name": "跟随系统",
+        "ap.mode_sys_sub": "自动读取 Windows 应用明暗偏好",
+        "ap.mat_title": "液态玻璃材质",
+        "ap.mat_sub": "对应 macOS Tahoe 26.1「系统设置 → 外观 → 液态玻璃」中的 Clear / Tinted 选项。",
+        "ap.mat_clear": "通透 (Clear)",
+        "ap.mat_tinted": "柔和对比 (Tinted)",
+        "ap.mat_row_title": "悬浮侧栏玻璃不透明度",
+        "ap.mat_row_sub": "通透模式保留更多背景光晕折射；柔和对比模式提高侧栏文字对比度",
+        "ap.summary_title": "当前生效配置",
+        "ap.summary_sub": "实时解析后的界面语言、明暗极性与材质档位",
+        # Tab 6: Diagnostics & About
+        "dg.env_title": "Windows 环境与驱动组件自检",
+        "dg.chk_admin": "Windows 管理员权限",
+        "dg.chk_dotnet": "内置 .NET 10 运行时 & HIDMaestro (HmBridge)",
+        "dg.chk_vigem": "ViGEmBus 虚拟总线客户端",
+        "dg.chk_pnp": "当前虚拟 Joy-Con PnP 设备节点 (VID_057E&PID_2006/2007)",
+        "dg.checking": "检测中...",
+        "dg.admin_ok": "✓ 已激活 (Administrator)",
+        "dg.admin_warn": "✕ 非管理员（创建 Joy-Con 1 会触发 UAC）",
+        "dg.dotnet_ok_fmt": "✓ 就绪 ({dotnet} / {hm})",
+        "dg.dotnet_missing_fmt": "✕ 缺失: {err}",
+        "dg.vigem_ok": "✓ ViGEmClient.dll 已加载",
+        "dg.vigem_missing_fmt": "✕ 不可用: {err}",
+        "dg.pnp_fmt": "{cnt} 个节点",
+        "dg.tray_title": "点击关闭按钮时最小化到系统托盘",
+        "dg.tray_sub": "关闭后点击右上角 X 将立即安全清理并退出程序",
+        "dg.btn_refresh": "刷新自检",
+        "dg.btn_vigem": "一键安装 ViGEmBus 驱动（仅 Xbox 模式）",
+        "dg.btn_clean": "一键清理残留虚拟手柄节点",
+        "dg.log_title": "实时运行日志",
+        "dg.btn_clear_log": "清空日志",
+        "dg.btn_copy_log": "复制日志",
+        "dg.about_title": "关于 TwinBridge",
+        "dg.about_sub": "原生 Windows 10/11 蓝牙 LE 分体手柄桥接工具 · 基于 GPL-3.0 协议免费开源",
+        "dg.about_row_sub": "开源免费软件。如果 TwinBridge 对你有帮助，欢迎给项目点 Star 或自愿赞赏支持持续维护。",
+        "dg.btn_repo": "GitHub 主页",
+        "dg.btn_issues": "反馈问题",
+        "dg.btn_sponsor": "支持项目 ☕",
+        "dg.btn_sponsor_tip": "查看微信支付 / 支付宝赞赏码与 Ko-fi 链接",
+        "dg.open_url_err_fmt": "[About] 无法打开外部链接: {url}",
+        "dg.vigem_dl": "[ViGEmBus] 正在下载官方驱动安装包 v1.22.0 ...",
+        "dg.vigem_launch_fmt": "[ViGEmBus] 下载完成，正在启动安装向导: {path}",
+        "dg.vigem_fail_fmt": "[ViGEmBus] 自动下载失败 ({err})，已为你打开官方发布页...",
+        # Sponsor dialog
+        "sp.win_title": "支持 TwinBridge",
+        "sp.title": "支持 TwinBridge ☕",
+        "sp.sub": "TwinBridge 基于 GPL-3.0 完全免费开源。赞赏纯属自愿，全部功能始终免费开放；如果它帮到了你，欢迎扫码或通过 Ko-fi 支持后续维护。",
+        "sp.wechat": "微信支付",
+        "sp.alipay": "支付宝",
+        "sp.missing_qr": "未找到二维码",
+        "sp.btn_kofi": "Ko-fi 海外赞赏 ☕",
+        "sp.btn_github": "GitHub 赞赏页",
+        # Tray menu
+        "tray.show": "显示主界面",
+        "tray.mode_jc1": "切换到 Joy-Con (L/R) 模式",
+        "tray.mode_xbox": "切换到 Xbox 360 Pro 模式",
+        "tray.theme_glass": "皮肤：Apple 液态玻璃",
+        "tray.theme_steam": "皮肤：Steam 经典",
+        "tray.color_light": "外观：浅色模式",
+        "tray.color_dark": "外观：深色模式",
+        "tray.color_system": "外观：跟随系统",
+        "tray.rumble": "测试双侧 HD 震动",
+        "tray.quit": "安全清理并退出",
+        # Core / Runtime messages
+        "rt.dotnet_missing": "未找到 .NET 10 运行时 (.dotnet\\dotnet.exe 或系统 dotnet)",
+        "rt.hm_missing_fmt": "缺少 HmBridge 组件 (搜索路径: {roots})",
+        "rt.profiles_missing_fmt": "缺少 joycon-l.json / joycon-r.json (搜索路径: {roots})",
+        "svc.init_fmt": "正在初始化服务（目标模式: {mode}）...",
+        "svc.ble_loop_err_fmt": "[BLE] 事件循环异常: {err}",
+        "svc.admin_hint": "[提示] 当前非管理员权限，启动 HmBridge 时将请求 UAC 提权",
+        "svc.stopping_old": "正在卸载上一个虚拟手柄后端...",
+        "svc.close_old_warn_fmt": "[警告] 关闭旧后端时出错: {err}",
+        "svc.jc1_fail": "HIDMaestro 虚拟 Joy-Con 1 启动失败（请确认管理员权限与 .NET 组件）",
+        "svc.rebind_err_fmt": "[{side}] 重绑后端失败: {err}",
+        "svc.backend_ready_fmt": "后端已就绪: {name}",
+        "svc.error_fmt": "[错误] {err}",
+        "svc.vigem_missing": (
+            "未检测到 ViGEmBus 驱动（仅 Xbox 360 模式需要；Joy-Con 1 模式可直接开箱使用）。"
+            "请到「系统诊断与日志」点击一键安装 ViGEmBus 驱动。"
+        ),
+        "svc.backend_init_err_fmt": "[错误] 后端初始化异常: {err}",
+        "svc.recal_done": "已重置左右摇杆归零中心与陀螺仪零偏，静止瞬间将自动重新锁定。",
+        "svc.rumble_disabled": "[震动测试] 请先开启 HD 震动反馈开关",
+        "svc.rumble_left": "已向左手柄发送 HD 震动脉冲",
+        "svc.rumble_right": "已向右手柄发送 HD 震动脉冲",
+        "svc.rumble_click": "已发送双侧 LRA 清脆触觉点击",
+        "svc.rumble_stereo": "已发送双侧立体声 HD 震动瞬态测试",
+        "svc.disconnecting": "正在断开已连接的蓝牙手柄...",
+        "svc.cleanup_start": "正在清理 HIDMaestro 进程与残留虚拟 Joy-Con 节点...",
+        "svc.cleanup_done_fmt": "清理完成，当前系统残留 VID_057E&PID_2006/2007 节点数: {cnt}",
+        "svc.restarting_jc1": "正在重新拉起 Joy-Con 1 虚拟设备...",
+        "svc.ble_connected_fmt": "[{side}] BLE 已连接 ({addr})",
+        "svc.ble_disconnected_fmt": "[{side}] BLE 已断开 ({addr})",
+    },
+    "en_US": {
+        # App / Window / Styles
+        "app.steam_title": "TwinBridge Controller Center",
+        "app.steam_sub": "Joy-Con 2 & NYXI Hyperion 3 Ultra · 6-Axis IMU + HD Rumble 2",
+        "app.win_title_fmt": "TwinBridge — {style} · {polarity}",
+        "app.style_glass": "Apple Liquid Glass",
+        "app.style_steam": "Steam Classic",
+        "app.polarity_dark": "Dark",
+        "app.polarity_light": "Light",
+        "app.glass_clear": "Clear",
+        "app.glass_tinted": "Tinted",
+        "app.summary_system_fmt": "Follow System ({polarity})",
+        "app.summary_dark": "Dark",
+        "app.summary_light": "Light",
+        "app.sb_brand_sub": "macOS Tahoe Style",
+        "app.nav_sec_glass": "Navigation",
+        "app.nav_sec_steam": "Controller Settings",
+        "app.tray_tooltip": "TwinBridge — Split BLE Controller Bridge",
+        "app.tray_min_msg": "Minimized to system tray and running in the background. Right-click the tray icon to quit safely.",
+        # Language switcher
+        "lang.card_title": "Display Language",
+        "lang.card_sub": "Live bilingual switching; defaults to your Windows display language.",
+        "lang.row_title": "Interface Language",
+        "lang.row_sub": "Applies immediately to all tabs, tray menu, and dialogs without restarting",
+        "lang.system": "Follow System",
+        "lang.zh_CN": "简体中文",
+        "lang.en_US": "English",
+        "lang.quick_btn": "中文",
+        "lang.quick_tip": "Switch to Simplified Chinese (切换为简体中文)",
+        "lang.tray_switch": "Language: 简体中文",
+        # Navigation destinations
+        "nav.overview_steam": "1. Overview & Mode",
+        "nav.overview_mac": "Overview & Mode",
+        "nav.input_steam": "2. Input Tester",
+        "nav.input_mac": "Input Tester",
+        "nav.calibration_steam": "3. Stick & Gyro Calibration",
+        "nav.calibration_mac": "Stick & Gyro",
+        "nav.rumble_steam": "4. HD Rumble & Mapping",
+        "nav.rumble_mac": "Rumble & Map",
+        "nav.appearance_steam": "5. Appearance & Language",
+        "nav.appearance_mac": "Appearance",
+        "nav.diagnostics_steam": "6. Diagnostics & Logs",
+        "nav.diagnostics_mac": "Diagnostics",
+        # Common / Header / Sidebar footer
+        "common.default": "Reset",
+        "common.close": "Close",
+        "hdr.mode_prefix": "Mode: {mode}",
+        "hdr.mode_switching": "Switching: {name}...",
+        "hdr.mode_ready": "{name} ✓",
+        "hdr.mode_init": "{name} (Init)",
+        "hdr.side_online": "Online",
+        "hdr.side_connected_fmt": "{side}: ● {hz}{bat}",
+        "hdr.side_connecting_fmt": "{side}: Pairing",
+        "hdr.side_idle_fmt": "{side}: Idle",
+        "hdr.admin_steam": "🛡 Admin",
+        "hdr.admin_mac": "Admin",
+        "hdr.relaunch_steam": "⚠ Restart Admin",
+        "hdr.relaunch_mac": "Run Admin",
+        "sb.recal": "Reset Sticks / Bias",
+        "sb.quit": "Disconnect & Quit",
+        # Extra button mapping labels
+        "btn_map.ls": "Left Stick Click (L3)",
+        "btn_map.rs": "Right Stick Click (R3)",
+        "btn_map.a": "Xbox A Button",
+        "btn_map.b": "Xbox B Button",
+        "btn_map.x": "Xbox X Button",
+        "btn_map.y": "Xbox Y Button",
+        "btn_map.lb": "Left Bumper (LB)",
+        "btn_map.rb": "Right Bumper (RB)",
+        "btn_map.none": "Disabled",
+        # Side status card
+        "side.left_title": "Left Controller (L)",
+        "side.right_title": "Right Controller (R)",
+        "side.connected": "● Connected",
+        "side.handshaking": "◐ Handshaking...",
+        "side.idle": "○ Waiting",
+        "side.charging_tag": " ⚡ Charging",
+        "side.meta_fmt": "MAC: {addr}  |  {hz}  |  Bat: {bat}",
+        "side.pkt_fmt": "Packets: {pkts}  |  Raw Stick: ({rx}, {ry})",
+        # Mode cards
+        "mode.jc1_badge": "HIDMaestro · VID 057E / PID 2006·2007",
+        "mode.jc1_title": "Nintendo Switch Joy-Con (L/R) Native Mode",
+        "mode.jc1_b1": "Emulates dual Joy-Con 1 descriptors (170B); Steam combines them as Joy-Con (L/R)",
+        "mode.jc1_b2": "viiper calibration: center 2048 / travel 2047 / physical 900 / deadband 96",
+        "mode.jc1_b3": "Full 6-axis IMU (all 6 SDL sensors) + HD Rumble 2 for Steam & emulators",
+        "mode.xbox_badge": "ViGEmBus Pro · XInput Enhanced",
+        "mode.xbox_title": "Xbox 360 Pro Enhanced Mode",
+        "mode.xbox_b1": "Works out of the box with nearly all PC and Steam games via XInput",
+        "mode.xbox_b2": "3-subframe stereo HD Rumble 2 synthesis + true 2D circular radial deadzone",
+        "mode.xbox_b3": "Gyro aiming via C (off/ads/always), C+R optical mouse, Capture F12 & SR turbo",
+        "mode.switching": "● Switching...",
+        "mode.active": "● Active",
+        "mode.error": "● Start Error",
+        "mode.standby": "Standby",
+        "mode.btn_active": "✓ Active",
+        "mode.btn_switch": "Switch to Mode",
+        "mode.err_prefix": "Backend notice: {err}",
+        # Tab 1: Overview
+        "ov.mode_title": "Virtual Output Mode (Steam / Native)",
+        "ov.mode_sub": "Live hot-swap between Joy-Con (L/R) and Xbox 360 Pro without restarting or re-pairing Bluetooth.",
+        "ov.guide_title": "Pairing Guide & Quick Actions",
+        "ov.guide_tip": (
+            "1. Official Joy-Con 2: hold the inner-rail SYNC button for 3s until LEDs sweep. NYXI Hyperion 3 Ultra: press any button to wake;\n"
+            "2. Uses lightweight GATT only and never sends 0x15 pairing overwrites, keeping your Switch 2 console pairing intact;\n"
+            "3. Xbox mode shortcuts: tap C to cycle gyro aiming, hold C + R to toggle optical mouse, Capture maps to Steam F12."
+        ),
+        "ov.btn_recal": "Recenter Sticks & Gyro",
+        "ov.btn_rumble": "Test Stereo HD Rumble",
+        "ov.btn_disconnect": "Disconnect Controllers",
+        "ov.sync_title": "Sync L/R Polling Rate (Recommended)",
+        "ov.sync_sub": "Locks both halves to the same BLE interval (15 ms / ~67 Hz) for symmetric feel; disable to let Left run native 10 ms (100 Hz)",
+        # Tab 2: Input Test
+        "in.diag_title": "Live Input & Button Tester",
+        "in.diag_sub": "Press any face button, bumper, back paddle (GL/GR), rail button (SL/SR), or move either stick to highlight live.",
+        "in.scope_title": "Dual Stick Monitor (Amber Ring = Raw 12-bit, Solid Dot = Calibrated Output)",
+        # Visualizers
+        "vis.no_buttons": "No buttons pressed",
+        "vis.capture_short": "Cap",
+        "vis.optical_mouse_on": "Optical Mouse ON",
+        "vis.pressed_fmt": "Pressed: {buttons}",
+        "vis.left_stick": "Left Stick L",
+        "vis.right_stick": "Right Stick R",
+        "vis.imu_left": "Left 6-Axis IMU",
+        "vis.imu_right": "Right 6-Axis IMU",
+        "vis.gyro_wave": "Live Gyro Waveform (Gx / Gy / Gz)",
+        "vis.gyro_footer_fmt": "Xbox Gyro={mode} | Auto-Bias=({bx:+.2f}, {by:+.2f}, {bz:+.2f})°/s",
+        # Tab 3: Calibration
+        "cal.card_title": "Stick Travel & Deadzone Calibration",
+        "cal.card_sub": "All slider changes apply live to the backend driver and auto-save to config.json.",
+        "cal.phys_title": "Physical Travel (phys_travel)",
+        "cal.phys_sub": "Shared by both modes: scales set travel to 100% full deflection (default 900; lower values like 750 feel faster)",
+        "cal.jc1_db_title": "Joy-Con 1 Center Deadband (12-bit LSB)",
+        "cal.jc1_db_sub": "viiper default is 96; lower to 48 if sticks have zero drift",
+        "cal.xbox_dz_title": "Xbox 2D Radial Deadzone",
+        "cal.xbox_dz_sub": "True circular polar deadzone without axial snapping; 0.02 recommended (0.00 disables software deadzone)",
+        "cal.xbox_curve_title": "Xbox Response Curve (Gamma)",
+        "cal.xbox_curve_sub": "1.00 = linear; >1.00 adds finer micro-control near center for FPS aiming",
+        "cal.btn_recal": "Recapture Neutral Center & Gyro Bias",
+        "cal.imu_title": "6-Axis IMU Monitor & Xbox Gyro Aiming",
+        "cal.imu_sub": "Joy-Con 1 passes native 6-axis motion to Steam/SDL; Xbox mode maps gyro to right stick or relative mouse.",
+        "cal.gyro_off": "Off",
+        "cal.gyro_ads": "ZL ADS Only",
+        "cal.gyro_always": "Always On",
+        "cal.gyro_target_stick": "Right Stick",
+        "cal.gyro_target_mouse": "Relative Mouse",
+        "cal.gyro_mode_title": "Xbox Gyro Aiming Mode (tap C on controller)",
+        "cal.gyro_mode_sub": "Cycle anytime with the C button accompanied by a crisp haptic click",
+        "cal.gyro_target_title": "Xbox Gyro Output Target",
+        "cal.gyro_target_sub": "Right Stick works in all controller games; Relative Mouse suits FPS / desktop control",
+        "cal.gyro_sens_title": "Gyro Aiming Sensitivity",
+        "cal.gyro_sens_sub": "Higher values rotate camera faster (default 2.5x)",
+        "cal.gyro_anti_title": "Right Stick Anti-Deadzone",
+        "cal.gyro_anti_sub": "Offsets in-game deadzones to keep subtle gyro adjustments responsive",
+        # Tab 4: Rumble & Mapping
+        "rm.card_title": "HD Rumble 2 Studio & Haptic Synthesis",
+        "rm.card_sub": "GATT 0x0012 3-subframe high-rate HD Rumble engine; upscales dual XInput motors to stereo transients in Xbox mode.",
+        "rm.enable_title": "Enable HD Rumble 2 Feedback",
+        "rm.enable_sub": "When disabled, sends zero-amplitude brake frames and mutes LRA actuators",
+        "rm.algo_stereo": "Stereo Split",
+        "rm.algo_mono": "Dual-Band Mix",
+        "rm.algo_basic": "Basic LF",
+        "rm.algo_title": "Xbox Rumble Synthesis Mode",
+        "rm.algo_sub": "hd_stereo: punchy low-frequency left + crisp high-frequency right + 12 ms transient onset",
+        "rm.test_left": "Left HD Pulse",
+        "rm.test_right": "Right HD Pulse",
+        "rm.test_stereo": "Stereo Transient Hit",
+        "rm.test_click": "Crisp LRA Click",
+        "rm.map_title": "Xbox Button Layout, Optical Mouse & Back Paddles",
+        "rm.map_sub": "Applies live in Xbox 360 Pro mode; Joy-Con 1 keeps native Switch button passthrough.",
+        "rm.layout_xbox": "Xbox Physical (Bottom=A, Right=B)",
+        "rm.layout_nintendo": "Nintendo Labels (A=A, B=B)",
+        "rm.layout_title": "ABXY Button Mapping",
+        "rm.layout_sub": "Xbox physical position is recommended for consistent confirm / back muscle memory",
+        "rm.gl_title": "GL Left Back Paddle Mapping",
+        "rm.gl_sub": "Only active on controllers emitting independent paddle bits; on NYXI Hyperion 3 Ultra configure via T + GL or KeyLinker",
+        "rm.gr_title": "GR Right Back Paddle Mapping",
+        "rm.gr_sub": "Only active on independent paddle bits (also pauses gyro when Always On); on NYXI Hyperion 3 Ultra use T + GR or KeyLinker",
+        "rm.mouse_title": "Right Optical Mouse Mode (hold C+R to toggle)",
+        "rm.mouse_sub": "Slide right half on desk to move cursor: R = Left, ZR = Right, R3 = Middle, Right Stick = Scroll",
+        "rm.mouse_sens_title": "Optical Mouse Sensitivity",
+        "rm.mouse_sens_sub": "Multiplier from optical sensor deltas to desktop pixels",
+        "rm.turbo_title": "SR 15 Hz Hold-to-Turbo",
+        "rm.turbo_sub": "Holding either SR rail button rapidly fires pressed face/bumper/trigger inputs at 15 Hz",
+        # Tab 5: Appearance & Language
+        "ap.style_title": "Interface Design Language",
+        "ap.style_sub": "Two complete layout systems with distinct controls and corner geometry; switches apply live and auto-save.",
+        "ap.glass_name": "Apple Liquid Glass",
+        "ap.glass_sub": "macOS Tahoe 26 style: floating glass sidebar, inset grouped lists, zero glass-on-glass",
+        "ap.steam_name": "Steam Classic",
+        "ap.steam_sub": "Desktop Settings style: docked square header & rail with crisp high-contrast cards",
+        "ap.mode_title": "Color Mode",
+        "ap.mode_sub": "Light and Dark apply to both Apple Liquid Glass and Steam Classic and sync the Windows title bar.",
+        "ap.mode_light_name": "Light",
+        "ap.mode_light_sub": "Bright daylight canvas with white grouped panels",
+        "ap.mode_dark_name": "Dark",
+        "ap.mode_dark_sub": "Low-glare neutral graphite dark canvas",
+        "ap.mode_sys_name": "Follow System",
+        "ap.mode_sys_sub": "Matches Windows app color preference automatically",
+        "ap.mat_title": "Liquid Glass Material",
+        "ap.mat_sub": "Mirrors Clear / Tinted Liquid Glass options in macOS Tahoe 26.1 Appearance settings.",
+        "ap.mat_clear": "Clear",
+        "ap.mat_tinted": "Tinted",
+        "ap.mat_row_title": "Floating Sidebar Opacity",
+        "ap.mat_row_sub": "Clear shows more ambient backdrop refraction; Tinted boosts sidebar text contrast",
+        "ap.summary_title": "Active Configuration",
+        "ap.summary_sub": "Resolved interface style, polarity, and glass material variant",
+        # Tab 6: Diagnostics & About
+        "dg.env_title": "Windows Environment & Driver Checks",
+        "dg.chk_admin": "Windows Administrator Privileges",
+        "dg.chk_dotnet": "Bundled .NET 10 Runtime & HIDMaestro (HmBridge)",
+        "dg.chk_vigem": "ViGEmBus Virtual Bus Client",
+        "dg.chk_pnp": "Virtual Joy-Con PnP Nodes (VID_057E&PID_2006/2007)",
+        "dg.checking": "Checking...",
+        "dg.admin_ok": "✓ Active (Administrator)",
+        "dg.admin_warn": "✕ Standard user (Joy-Con 1 will prompt UAC)",
+        "dg.dotnet_ok_fmt": "✓ Ready ({dotnet} / {hm})",
+        "dg.dotnet_missing_fmt": "✕ Missing: {err}",
+        "dg.vigem_ok": "✓ ViGEmClient.dll loaded",
+        "dg.vigem_missing_fmt": "✕ Unavailable: {err}",
+        "dg.pnp_fmt": "{cnt} node(s)",
+        "dg.tray_title": "Minimize to System Tray on Close",
+        "dg.tray_sub": "When off, clicking the window Close button cleans up virtual devices and exits immediately",
+        "dg.btn_refresh": "Refresh Checks",
+        "dg.btn_vigem": "Install ViGEmBus Driver (Xbox Mode Only)",
+        "dg.btn_clean": "Clean Up Stale Virtual Devices",
+        "dg.log_title": "Live Runtime Log",
+        "dg.btn_clear_log": "Clear Log",
+        "dg.btn_copy_log": "Copy Log",
+        "dg.about_title": "About TwinBridge",
+        "dg.about_sub": "Native Windows 10/11 Bluetooth LE split-controller bridge · Free & open-source under GPL-3.0",
+        "dg.about_row_sub": "Free and open-source software. If TwinBridge helps you, consider starring the repo or supporting ongoing development.",
+        "dg.btn_repo": "GitHub Repo",
+        "dg.btn_issues": "Report Issue",
+        "dg.btn_sponsor": "Support ☕",
+        "dg.btn_sponsor_tip": "View WeChat Pay / Alipay QR codes and Ko-fi link",
+        "dg.open_url_err_fmt": "[About] Unable to open external URL: {url}",
+        "dg.vigem_dl": "[ViGEmBus] Downloading official installer v1.22.0 ...",
+        "dg.vigem_launch_fmt": "[ViGEmBus] Download complete, launching installer: {path}",
+        "dg.vigem_fail_fmt": "[ViGEmBus] Auto-download failed ({err}); opening official release page...",
+        # Sponsor dialog
+        "sp.win_title": "Support TwinBridge",
+        "sp.title": "Support TwinBridge ☕",
+        "sp.sub": "TwinBridge is free and open-source under GPL-3.0. Sponsorship is entirely voluntary and all features stay free; scan a QR code or visit Ko-fi to support ongoing maintenance.",
+        "sp.wechat": "WeChat Pay",
+        "sp.alipay": "Alipay",
+        "sp.missing_qr": "QR not found",
+        "sp.btn_kofi": "Support on Ko-fi ☕",
+        "sp.btn_github": "GitHub Sponsor",
+        # Tray menu
+        "tray.show": "Show Main Window",
+        "tray.mode_jc1": "Switch to Joy-Con (L/R) Mode",
+        "tray.mode_xbox": "Switch to Xbox 360 Pro Mode",
+        "tray.theme_glass": "Theme: Apple Liquid Glass",
+        "tray.theme_steam": "Theme: Steam Classic",
+        "tray.color_light": "Appearance: Light",
+        "tray.color_dark": "Appearance: Dark",
+        "tray.color_system": "Appearance: Follow System",
+        "tray.rumble": "Test Stereo HD Rumble",
+        "tray.quit": "Clean Up & Quit",
+        # Core / Runtime messages
+        "rt.dotnet_missing": ".NET 10 runtime not found (.dotnet\\dotnet.exe or system dotnet)",
+        "rt.hm_missing_fmt": "Missing HmBridge components (searched: {roots})",
+        "rt.profiles_missing_fmt": "Missing joycon-l.json / joycon-r.json (searched: {roots})",
+        "svc.init_fmt": "Initializing service (target mode: {mode})...",
+        "svc.ble_loop_err_fmt": "[BLE] Event loop error: {err}",
+        "svc.admin_hint": "[Notice] Not running as Administrator; HmBridge will request UAC elevation",
+        "svc.stopping_old": "Unloading previous virtual controller backend...",
+        "svc.close_old_warn_fmt": "[Warning] Error closing previous backend: {err}",
+        "svc.jc1_fail": "Failed to start HIDMaestro virtual Joy-Con 1 (check Admin rights & .NET runtime)",
+        "svc.rebind_err_fmt": "[{side}] Failed to rebind backend: {err}",
+        "svc.backend_ready_fmt": "Backend ready: {name}",
+        "svc.error_fmt": "[Error] {err}",
+        "svc.vigem_missing": (
+            "ViGEmBus driver not detected (only needed for Xbox 360 mode; Joy-Con 1 works out of the box). "
+            "Open Diagnostics & Logs to install ViGEmBus in one click."
+        ),
+        "svc.backend_init_err_fmt": "[Error] Backend initialization failed: {err}",
+        "svc.recal_done": "Stick centers and gyro bias reset; neutral calibration will lock when stationary.",
+        "svc.rumble_disabled": "[Rumble Test] Enable HD Rumble feedback first",
+        "svc.rumble_left": "Sent HD Rumble pulse to Left controller",
+        "svc.rumble_right": "Sent HD Rumble pulse to Right controller",
+        "svc.rumble_click": "Sent crisp stereo LRA haptic click",
+        "svc.rumble_stereo": "Sent stereo HD Rumble transient test",
+        "svc.disconnecting": "Disconnecting connected Bluetooth controllers...",
+        "svc.cleanup_start": "Cleaning up HmBridge processes and stale virtual Joy-Con nodes...",
+        "svc.cleanup_done_fmt": "Cleanup complete; remaining VID_057E&PID_2006/2007 nodes: {cnt}",
+        "svc.restarting_jc1": "Restarting Joy-Con 1 virtual devices...",
+        "svc.ble_connected_fmt": "[{side}] BLE connected ({addr})",
+        "svc.ble_disconnected_fmt": "[{side}] BLE disconnected ({addr})",
+    },
+}
+
+
+def tr(key: str, lang: Optional[str] = None, **kwargs) -> str:
+    """Translate a catalog key using the active (or specified) locale."""
+    loc = resolve_language(lang) if lang is not None else _active_language
+    table = TRANSLATIONS.get(loc) or TRANSLATIONS["en_US"]
+    template = table.get(key)
+    if template is None:
+        template = TRANSLATIONS["en_US"].get(key) or TRANSLATIONS["zh_CN"].get(key) or key
+    if kwargs:
+        try:
+            return template.format(**kwargs)
+        except Exception:
+            return template
+    return template
+
+
+__all__ = [
+    "SUPPORTED_LOCALES",
+    "TRANSLATIONS",
+    "VALID_LANGUAGES",
+    "detect_windows_language",
+    "get_language",
+    "resolve_language",
+    "set_language",
+    "tr",
+]

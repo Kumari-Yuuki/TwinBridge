@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Optional
 
 from .env_config import env_path
+from .i18n import tr
 
 
 def is_frozen() -> bool:
@@ -100,7 +101,7 @@ def resolve_hidmaestro_assets(project_root: Optional[Path] = None) -> tuple[str,
             if which_dotnet:
                 dotnet_exe = which_dotnet
     if not dotnet_exe:
-        raise FileNotFoundError("未找到 .NET 10 运行时 (.dotnet\\dotnet.exe 或系统 dotnet)")
+        raise FileNotFoundError(tr("rt.dotnet_missing"))
 
     bin_dir: Optional[Path] = None
     hm_dll: Optional[Path] = None
@@ -121,7 +122,7 @@ def resolve_hidmaestro_assets(project_root: Optional[Path] = None) -> tuple[str,
                 hm_dll = hm
                 break
     if bin_dir is None or hm_dll is None:
-        raise FileNotFoundError(f"缺少 HmBridge 组件 (搜索路径: {[str(r) for r in roots]})")
+        raise FileNotFoundError(tr("rt.hm_missing_fmt", roots=[str(r) for r in roots]))
 
     profiles_dir: Optional[Path] = None
     env_profiles = env_path("HYPERION_PROFILES_DIR")
@@ -135,6 +136,6 @@ def resolve_hidmaestro_assets(project_root: Optional[Path] = None) -> tuple[str,
                 profiles_dir = pd
                 break
     if profiles_dir is None:
-        raise FileNotFoundError(f"缺少 joycon-l.json / joycon-r.json (搜索路径: {[str(r) for r in roots]})")
+        raise FileNotFoundError(tr("rt.profiles_missing_fmt", roots=[str(r) for r in roots]))
 
     return dotnet_exe, str(hm_dll), str(bin_dir), str(profiles_dir)
