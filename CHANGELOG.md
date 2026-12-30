@@ -4,6 +4,19 @@ All notable changes to **TwinBridge** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-12-30
+
+### Added
+- **Full English localization & zero-dependency i18n (`core/i18n.py`)**: Translated all 6 tabs, dialogs (including `SponsorDialog`), system tray menu, controller/IMU visualizers, diagnostics, and user-facing service/path error messages across 264 verified bilingual keys using official Nintendo / Xbox / Steam / Apple terminology and community conventions.
+- **Live bilingual switching (`zh_CN` ↔ `en_US`) without restart**: Defaults to `language = "system"` (auto-detecting Windows display language) with 3-tier access — top **Display Language** card in Tab 5 (**Appearance & Language**), top-bar globe quick-toggle pill (`#LangSwitchBtn`, showing `EN` / `中文`), and system tray quick toggle.
+- **Refreshed bilingual README screenshots**: Updated Chinese README screenshots for v1.1.0+ styling & dual-theme tray menu (`tray_menu_dual.webp`) and added full English screenshots (`*_en.webp`) to `README.en.md`.
+- **Automated i18n verification**: Added catalog completeness & `{placeholder}` parity checks in `tests/verify_all.py` plus live bilingual switching and strict zero-CJK-leak scans across all tabs, tray menu, and `SponsorDialog` in `tests/verify_gui.py`.
+
+### Fixed
+- **Qt `&` mnemonic escaping (`_qt_btn_text`)**: Escaped literal `&` as `&&` on `QPushButton` and `QAction` labels (keeping `QLabel` unescaped) so English navigation items and action buttons render ampersands cleanly instead of swallowing them.
+- **Steam Classic charging status clipping**: Shortened English `side.meta_fmt` to `Bat:` and enabled word wrapping on `_SideStatusCard.meta_lbl` / `pkt_lbl` so `Bat: 100% ⚡ Charging` fits without truncation.
+- **`SponsorDialog` lifecycle cleanup**: Detached and scheduled immediate disposal (`setParent(None)` + `deleteLater()`) after modal close so closed dialogs and QR pixmaps do not linger in the main window's object tree.
+
 ## [1.1.0] - 2026-12-28
 
 ### Fixed
